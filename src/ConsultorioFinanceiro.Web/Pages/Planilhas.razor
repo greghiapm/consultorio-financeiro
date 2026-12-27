@@ -54,7 +54,7 @@
         baixado = false;
         await ExecutarAsync(() => Acesso.SensivelAsync(async () =>
         {
-            await Arquivos.SalvarPlanilhaAsync(await Api.BaixarAsync("api/planilhas/exportar", pedido));
+            await Arquivos.SalvarAsync(await Api.BaixarAsync("api/planilhas/exportar", pedido));
             baixado = true;
         }));
     }

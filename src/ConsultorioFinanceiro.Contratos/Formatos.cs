@@ -130,6 +130,18 @@ public static partial class Formatos
     public static string EnderecoParaReceber(CobrancaResponse c) =>
         (c.Modalidade.EhConvenio() ? $"recebimentos/novo?convenio={c.Modalidade}" : $"recebimentos/novo?paciente={c.PacienteId}") + $"&cobranca={c.Id}";
 
+    public static string Nome(AssuntoDaAlteracao assunto) => assunto switch
+    {
+        AssuntoDaAlteracao.ValorDeConvenio => "Valor de convênio",
+        AssuntoDaAlteracao.VencimentoDeConvenio => "Vencimento de convênio",
+        AssuntoDaAlteracao.Paciente => "Cadastro",
+        AssuntoDaAlteracao.Sessao => "Sessão",
+        AssuntoDaAlteracao.Cobranca => "Cobrança",
+        AssuntoDaAlteracao.Avaliacao => "Avaliação",
+        AssuntoDaAlteracao.Recebimento => "Recebimento",
+        _ => assunto.ToString(),
+    };
+
     public static string Nome(Periodicidade periodicidade) => periodicidade switch
     {
         Periodicidade.PorSessao => "Por sessão",

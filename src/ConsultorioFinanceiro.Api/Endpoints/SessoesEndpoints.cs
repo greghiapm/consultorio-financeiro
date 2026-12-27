@@ -145,9 +145,12 @@ public static class SessoesEndpoints
         await using var transacao = await db.Database.BeginTransactionAsync(ct);
         if (await db.Alocacoes.AnyAsync(a => a.Cobranca!.SessaoId == id, ct))
             return JaPaga();
-        var excluidas = await db.Sessoes.Where(s => s.Id == id).ExecuteDeleteAsync(ct); // a cobrança sai junto
+        if (await db.Sessoes.Include(s => s.Cobranca).SingleOrDefaultAsync(s => s.Id == id, ct) is not { } sessao)
+            return NaoEncontrada();
+        db.Sessoes.Remove(sessao); // a cobrança sai junto
+        await db.SaveChangesAsync(ct);
         await transacao.CommitAsync(ct);
-        return excluidas > 0 ? TypedResults.NoContent() : NaoEncontrada();
+        return TypedResults.NoContent();
     }
 
     /// <summary>

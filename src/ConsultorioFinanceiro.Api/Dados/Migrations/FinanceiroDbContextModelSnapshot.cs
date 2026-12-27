@@ -45,6 +45,51 @@ namespace ConsultorioFinanceiro.Api.Dados.Migrations
                         });
                 });
 
+            modelBuilder.Entity("ConsultorioFinanceiro.Api.Dominio.Alteracao", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Acao")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Assunto")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Campo")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("De")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("OcorridaEmUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("PacienteId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Para")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("RegistroId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PacienteId");
+
+                    b.ToTable("Alteracoes");
+                });
+
             modelBuilder.Entity("ConsultorioFinanceiro.Api.Dominio.Avaliacao", b =>
                 {
                     b.Property<int>("Id")
@@ -171,6 +216,9 @@ namespace ConsultorioFinanceiro.Api.Dados.Migrations
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("AnonimizadoEmUtc")
+                        .HasColumnType("TEXT");
 
                     b.Property<bool>("Ativo")
                         .HasColumnType("INTEGER");

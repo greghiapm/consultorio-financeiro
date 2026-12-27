@@ -23,6 +23,19 @@ public sealed class Paciente
     public string? Observacoes { get; set; }
     public bool Ativo { get; set; } = true;
 
+    /// <summary>Com data, o cadastro já não identifica ninguém e não muda mais.</summary>
+    public DateTime? AnonimizadoEmUtc { get; set; }
+
+    /// <summary>Tira tudo o que identifica a pessoa. Sessões, cobranças e recebimentos ficam, e os totais não mudam.</summary>
+    public void Anonimizar(DateTime agoraUtc)
+    {
+        Nome = $"Paciente anonimizado {Id}";
+        NomeBusca = ParaBusca(Nome);
+        (Contato, Observacoes, ContratoData) = (null, null, null);
+        Ativo = false;
+        AnonimizadoEmUtc = agoraUtc;
+    }
+
     public static string ParaBusca(string texto) => string.Concat(texto.Trim().Normalize(NormalizationForm.FormD)
         .Where(c => CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark)).ToLowerInvariant();
 }

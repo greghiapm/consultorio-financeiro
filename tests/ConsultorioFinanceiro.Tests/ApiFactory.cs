@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using ConsultorioFinanceiro.Api.Acesso;
+using ConsultorioFinanceiro.Api.Backups;
 using ConsultorioFinanceiro.Contratos;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -39,6 +40,13 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
     /// <summary>Substitui a consulta ao Have I Been Pwned: os testes não saem para a internet.</summary>
     public VazadasDeTeste Vazadas { get; } = new();
 
+    /// <summary>Desligado para cada teste não copiar o banco; os de backup chamam o serviço direto.</summary>
+    public bool BackupAutomatico { get; init; }
+
+    /// <summary>Faz o papel do armazenamento externo de backup.</summary>
+    public HttpMessageHandler? Externo { get; init; }
+    public string? ChaveDeBackup { get; init; }
+
     /// <summary>Um aparelho: guarda os próprios cookies e acessa por HTTPS.</summary>
     public HttpClient NovoAparelho() => CreateClient(new() { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
 
@@ -53,8 +61,18 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("Acesso:TentativasPorMinuto", "1000");
         builder.UseSetting("Passkeys:RpId", RpId);
         builder.UseSetting("Passkeys:Origens:0", Origem);
+        builder.UseSetting("Backup:Automatico", BackupAutomatico.ToString());
+        if (Externo is not null)
+        {
+            builder.UseSetting("Backup:Chave", ChaveDeBackup);
+            builder.UseSetting("Backup:Externo:Endereco", "https://exemplo.invalid/copias");
+            builder.UseSetting("Backup:Externo:Id", "id-de-teste");
+            builder.UseSetting("Backup:Externo:Segredo", "segredo-de-teste");
+        }
         builder.ConfigureServices(services =>
         {
+            if (Externo is not null)
+                services.AddHttpClient(nameof(ArmazenamentoExterno)).ConfigurePrimaryHttpMessageHandler(() => Externo);
             services.RemoveAll<TimeProvider>();
             services.AddSingleton<TimeProvider>(Relogio);
             services.RemoveAll<IVerificadorDeSenhaVazada>();

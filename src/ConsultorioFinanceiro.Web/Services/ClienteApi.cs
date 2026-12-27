@@ -14,7 +14,7 @@ public sealed class SemAcessoException(string mensagem) : FalhaDaApiException(me
 /// <summary>A ação é sensível e o servidor quer a senha ou a passkey de novo antes de executá-la.</summary>
 public sealed class ReautenticacaoNecessariaException(string mensagem) : FalhaDaApiException(mensagem);
 
-public sealed record ArquivoBaixado(string Nome, byte[] Conteudo);
+public sealed record ArquivoBaixado(string Nome, string Tipo, byte[] Conteudo);
 
 /// <summary>Chamadas à API, com o token antifalsificação nas que gravam e os erros traduzidos.</summary>
 public sealed class ClienteApi(HttpClient http)
@@ -32,8 +32,9 @@ public sealed class ClienteApi(HttpClient http)
 
     public Task ApagarAsync(string rota) => EnviarAsync<object?>(HttpMethod.Delete, rota, null);
 
-    public Task<ArquivoBaixado> BaixarAsync(string rota, object corpo) => EnviarAsync(HttpMethod.Post, rota, corpo, async conteudo =>
-        new ArquivoBaixado(conteudo.Headers.ContentDisposition?.FileName?.Trim('"') ?? "arquivo", await conteudo.ReadAsByteArrayAsync()));
+    public Task<ArquivoBaixado> BaixarAsync(string rota, object? corpo = null) => EnviarAsync(HttpMethod.Post, rota, corpo, async conteudo =>
+        new ArquivoBaixado(conteudo.Headers.ContentDisposition?.FileName?.Trim('"') ?? "arquivo",
+            conteudo.Headers.ContentType?.MediaType ?? "application/octet-stream", await conteudo.ReadAsByteArrayAsync()));
 
     private Task<T> EnviarAsync<T>(HttpMethod metodo, string rota, object? corpo) =>
         EnviarAsync(metodo, rota, corpo, async conteudo => (await conteudo.ReadFromJsonAsync<T>())!);

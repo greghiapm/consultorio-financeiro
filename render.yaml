@@ -1,0 +1,41 @@
+# Publicação no Render. Passo a passo em docs/publicacao.md. Nenhum segredo fica aqui: os campos com sync: false são
+# preenchidos no painel do Render, uma única vez.
+services:
+  - type: web
+    name: consultorio-financeiro
+    runtime: docker
+    plan: 0.5c-512mb
+    region: virginia
+    # só publica o que passou em todos os testes
+    autoDeployTrigger: checksPass
+    healthCheckPath: /health
+    domains:
+      - financeiro.greghi.dev
+    # o endereço onrender.com fica desligado, para haver uma só porta de entrada
+    renderSubdomainPolicy: disabled
+    disk:
+      name: dados
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: Proxy__Ativo
+        value: "true"
+      - key: Proxy__HeaderIp
+        value: CF-Connecting-IP
+      - key: Passkeys__RpId
+        value: financeiro.greghi.dev
+      - key: Passkeys__Origens__0
+        value: https://financeiro.greghi.dev
+      - key: Acesso__UsuarioInicial
+        sync: false
+      - key: Acesso__SenhaInicial
+        sync: false
+      # o Render gera uma chave de 256 bits em base64: copie-a para um gerenciador de senhas assim que o serviço nascer
+      - key: Backup__Chave
+        generateValue: true
+      - key: Backup__Externo__Endereco
+        sync: false
+      - key: Backup__Externo__Id
+        sync: false
+      - key: Backup__Externo__Segredo
+        sync: false

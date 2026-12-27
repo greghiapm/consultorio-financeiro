@@ -146,12 +146,24 @@ public static class RecebimentosEndpoints
     }
 
     private static async Task<Results<NoContent, ProblemHttpResult>> DesfazerAlocacao(
-        int id, int alocacaoId, FinanceiroDbContext db, CancellationToken ct) =>
-        await db.Alocacoes.Where(a => a.Id == alocacaoId && a.RecebimentoId == id).ExecuteDeleteAsync(ct) > 0
-            ? TypedResults.NoContent() : NaoEncontrado();
+        int id, int alocacaoId, FinanceiroDbContext db, CancellationToken ct)
+    {
+        if (await db.Alocacoes.Include(a => a.Recebimento).Include(a => a.Cobranca)
+            .SingleOrDefaultAsync(a => a.Id == alocacaoId && a.RecebimentoId == id, ct) is not { } alocacao)
+            return NaoEncontrado();
+        db.Alocacoes.Remove(alocacao);
+        await db.SaveChangesAsync(ct);
+        return TypedResults.NoContent();
+    }
 
-    private static async Task<Results<NoContent, ProblemHttpResult>> Excluir(int id, FinanceiroDbContext db, CancellationToken ct) =>
-        await db.Recebimentos.Where(r => r.Id == id).ExecuteDeleteAsync(ct) > 0 ? TypedResults.NoContent() : NaoEncontrado();
+    private static async Task<Results<NoContent, ProblemHttpResult>> Excluir(int id, FinanceiroDbContext db, CancellationToken ct)
+    {
+        if (await db.Recebimentos.FindAsync([id], ct) is not { } recebimento)
+            return NaoEncontrado();
+        db.Recebimentos.Remove(recebimento); // o banco apaga as alocações junto
+        await db.SaveChangesAsync(ct);
+        return TypedResults.NoContent();
+    }
 
     /// <summary>Cada cobrança precisa ser de quem pagou e ter saldo para o valor aplicado.</summary>
     private static async Task<ValidationProblem?> ConferirAsync(UsarCreditoRequest pedido, FinanceiroDbContext db, CancellationToken ct)

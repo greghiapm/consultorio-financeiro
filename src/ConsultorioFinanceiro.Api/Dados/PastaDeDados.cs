@@ -10,9 +10,12 @@ public sealed class PastaDeDados
     {
         Raiz = Path.GetFullPath(raiz);
         Directory.CreateDirectory(Chaves);
+        Directory.CreateDirectory(Backups);
     }
 
     public string Raiz { get; }
     public string Chaves => Path.Combine(Raiz, "chaves");
-    public string ConexaoDoBanco => $"Data Source={Path.Combine(Raiz, "financeiro.db")}";
+    public string Backups => Path.Combine(Raiz, "backups");
+    public string Banco => Path.Combine(Raiz, "financeiro.db");
+    public string ConexaoDoBanco => $"Data Source={Banco}";
 }

@@ -9,8 +9,6 @@ namespace ConsultorioFinanceiro.Api.Endpoints;
 
 public static class PlanilhasEndpoints
 {
-    private const string TipoXlsx = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-
     public static void MapPlanilhas(this IEndpointRouteBuilder app)
     {
         var planilhas = app.MapGroup("/api/planilhas").WithTags("Planilhas do Excel");
@@ -24,9 +22,9 @@ public static class PlanilhasEndpoints
     private static async Task<FileContentHttpResult> Exportar(
         ExportarRequest pedido, FinanceiroDbContext db, Calendario calendario, RegistroDeSeguranca registro, ClaimsPrincipal usuaria, CancellationToken ct)
     {
-        var arquivo = await Exportador.ExportarAsync(db, calendario.Hoje, pedido.Ano, ct);
-        await registro.RegistrarAsync(TiposDeEvento.Exportacao, Id(usuaria), $"excel {pedido.Ano?.ToString() ?? "todos os anos"}", ct);
-        return TypedResults.File(arquivo, TipoXlsx, $"consultorio-{pedido.Ano?.ToString() ?? "completo"}.xlsx");
+        var arquivo = await Exportador.ExportarAsync(db, calendario.Hoje, pedido.Ano, pacienteId: null, ct);
+        await registro.RegistrarAsync(TiposDeEvento.Exportacao, usuaria.Id(), $"excel {pedido.Ano?.ToString() ?? "todos os anos"}", ct);
+        return TypedResults.File(arquivo, Exportador.TipoXlsx, $"consultorio-{pedido.Ano?.ToString() ?? "completo"}.xlsx");
     }
 
     private static Results<Ok<PlanilhaResponse>, ValidationProblem> Ler(PlanilhaRequest pedido)
@@ -73,7 +71,7 @@ public static class PlanilhasEndpoints
                 return Respostas.Conflito("Algo mudou desde a prévia e nada foi gravado. Confira a prévia de novo.");
             var recebimentos = await importador.GravarAsync(novas, ct);
             await transacao.CommitAsync(ct);
-            await registro.RegistrarAsync(TiposDeEvento.Importacao, Id(usuaria),
+            await registro.RegistrarAsync(TiposDeEvento.Importacao, usuaria.Id(),
                 $"{pedido.Tipo.ToString().ToLowerInvariant()} registros={novas.Count} recebimentos={recebimentos}", ct);
             return TypedResults.Ok(new ImportacaoResponse(novas.Count, recebimentos));
         }
@@ -82,7 +80,4 @@ public static class PlanilhasEndpoints
             return Respostas.Invalido(nameof(pedido.Arquivo), e.Message);
         }
     }
-
-    private static int? Id(ClaimsPrincipal usuaria) =>
-        int.TryParse(usuaria.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : null;
 }

@@ -84,9 +84,12 @@ public static class AvaliacoesEndpoints
         await using var transacao = await db.Database.BeginTransactionAsync(ct);
         if (await db.Alocacoes.AnyAsync(a => a.Cobranca!.AvaliacaoId == id, ct))
             return Respostas.Conflito("Esta avaliação já tem pagamento. Desfaça o pagamento antes de excluir.");
-        var excluidas = await db.Avaliacoes.Where(a => a.Id == id).ExecuteDeleteAsync(ct); // as parcelas saem junto
+        if (await db.Avaliacoes.Include(a => a.Parcelas).SingleOrDefaultAsync(a => a.Id == id, ct) is not { } avaliacao)
+            return NaoEncontrada();
+        db.Avaliacoes.Remove(avaliacao); // as parcelas saem junto
+        await db.SaveChangesAsync(ct);
         await transacao.CommitAsync(ct);
-        return excluidas > 0 ? TypedResults.NoContent() : NaoEncontrada();
+        return TypedResults.NoContent();
     }
 
     private static ValidationProblem? ConferirDatas(AvaliacaoRequest pedido) =>

@@ -1,0 +1,83 @@
+@page "/alteracoes"
+@inherits TelaComApi
+
+<PageTitle>Alterações · Consultório Financeiro</PageTitle>
+
+<p><a href="conta">← Conta</a></p>
+<h1>Registro de alterações</h1>
+
+<div class="filtros">
+    <label class="largo">
+        O que mudou
+        <select @bind="filtro.Assunto" @bind:after="() => IrParaAsync(1)">
+            <option value="">Tudo</option>
+            @foreach (var a in Enum.GetValues<AssuntoDaAlteracao>())
+            {
+                <option value="@a">@Formatos.Nome(a)</option>
+            }
+        </select>
+    </label>
+</div>
+
+@if (Erro is not null)
+{
+    <p class="mensagem-erro" role="alert">@Erro</p>
+}
+else if (pagina is null)
+{
+    <p class="dica" role="status">Carregando…</p>
+}
+else if (pagina.Total == 0)
+{
+    <section class="cartao">
+        <h2>Nenhuma alteração aqui</h2>
+        <p class="dica">Registrar algo novo não aparece nesta lista. Só entram correções, exclusões e reajustes.</p>
+    </section>
+}
+else
+{
+    <p class="dica" role="status">@(pagina.Total == 1 ? "1 alteração" : $"{pagina.Total} alterações"), da mais recente para a mais antiga.</p>
+    <ul class="lista">
+        @foreach (var a in pagina.Itens)
+        {
+            <li class="alteracao" @key="a.Id">
+                <span class="linha">
+                    <strong>@a.Campo</strong>
+                    @if (a.Acao == AcaoDaAlteracao.Exclusao)
+                    {
+                        <span class="estado estado-atraso">Excluído</span>
+                    }
+                </span>
+                @if (a.De is not null)
+                {
+                    <span>@(a.Para is null ? "Era" : "De"): @Junto(a.De)</span>
+                }
+                @if (a.Para is not null)
+                {
+                    <span>@(a.De is null ? "Novo" : "Para"): @Junto(a.Para)</span>
+                }
+                <small>
+                    @Calendario.Local(a.OcorridaEmUtc).ToString("dd/MM/yyyy 'às' HH:mm", CultureInfo.InvariantCulture)
+                    · @Formatos.Nome(a.Assunto)@(a.RegistroId is null || a.Assunto == AssuntoDaAlteracao.Paciente ? "" : $" nº {a.RegistroId}")@(a.Paciente is null ? "" : $" · {a.Paciente}")
+                </small>
+            </li>
+        }
+    </ul>
+    <Paginas Atual="pagina.Pagina" Total="pagina.TotalDePaginas" IrPara="IrParaAsync" />
+}
+
+@code {
+    private readonly BuscarAlteracoesRequest filtro = new();
+    private PaginaResponse<AlteracaoResponse>? pagina;
+
+    protected override Task OnInitializedAsync() => IrParaAsync(1);
+
+    /// <summary>Não deixa o "R$" sozinho no fim da linha.</summary>
+    private static string Junto(string texto) => texto.Replace("R$ ", "R$\u00a0", StringComparison.Ordinal);
+
+    private Task IrParaAsync(int numero)
+    {
+        filtro.Pagina = numero;
+        return ExecutarAsync(async () => pagina = await Api.GravarAsync<PaginaResponse<AlteracaoResponse>>("api/alteracoes/buscar", filtro));
+    }
+}

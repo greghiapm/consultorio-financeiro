@@ -3,9 +3,13 @@
 Sistema web de **controle financeiro e registro de atendimentos** para uma psicóloga autônoma, no computador e no
 celular. Uso individual: uma única usuária.
 
-**Situação:** fase 6 de 7. Já funcionam o login com passkey ou senha, a troca de senha, o controle das sessões de
-acesso, o cadastro de pacientes, os valores dos convênios com reajuste por data, o registro de sessões, com faltas e
-guias, os recebimentos, o painel e a importação e a exportação do Excel. Backup, LGPD e publicação entram na fase 7.
+**Situação:** as 7 fases do pedido estão prontas. O que foi pedido e onde está: [docs/requisitos.md](docs/requisitos.md).
+
+| Documento | Para quê |
+| --- | --- |
+| [docs/manual.md](docs/manual.md) | Uso no dia a dia, para a psicóloga |
+| [docs/publicacao.md](docs/publicacao.md) | Publicar, fazer backup e restaurar |
+| [docs/homologacao.md](docs/homologacao.md) | O que foi conferido com o sistema rodando |
 
 ## Tecnologias
 
@@ -119,13 +123,28 @@ git.
 | `Acesso__TentativasPorMinuto` | Limite de tentativas de login por IP e por minuto (padrão 5) |
 | `Passkeys__RpId` | Domínio do site, sem `https://` nem porta (ex.: o domínio que a hospedagem der). Vazio desliga as passkeys |
 | `Passkeys__Origens__0`, `Passkeys__Origens__1`... | Endereços completos de onde o site é aberto (`https://` + domínio, sem barra no fim). Precisam ser do domínio de `Passkeys__RpId` |
+| `Backup__Automatico` | `false` desliga a cópia diária (padrão `true`) |
+| `Backup__Chave` | Chave que criptografa a cópia externa. Crie com o comando `gerar-chave-de-backup` e guarde fora do servidor |
+| `Backup__Externo__Endereco` | Armazenamento compatível com S3, com o nome do bucket. Vazio desliga o envio |
+| `Backup__Externo__Id`, `Backup__Externo__Segredo` e `Backup__Externo__Regiao` | Chaves de acesso e região (padrão `auto`, que serve ao R2) |
 | `Dados__Pasta` | Onde ficam o banco e as chaves do login. Na imagem Docker, `/data` |
 | `Proxy__Ativo` | `true` quando a hospedagem recebe o HTTPS e repassa HTTP para o contêiner |
 | `Proxy__HeaderIp` | Header em que a hospedagem informa o IP do visitante, usado no limite de tentativas e no registro de segurança |
 
-A hospedagem precisa de **disco persistente** em `/data` e de **HTTPS**. O passo a passo de publicação, backup e
-restauração será escrito na fase 7. Atenção: trocar o domínio do site invalida as passkeys cadastradas (elas são
+A hospedagem precisa de **disco persistente** em `/data` e de **HTTPS**. O passo a passo está em
+[docs/publicacao.md](docs/publicacao.md). Atenção: trocar o domínio do site invalida as passkeys cadastradas (elas são
 presas ao `Passkeys__RpId`); a senha continua funcionando para cadastrar novas.
+
+## Backup e restauração
+
+- Cópia diária automática do banco em `Dados__Pasta/backups`, com as 30 últimas, e envio de uma versão criptografada para fora do
+  servidor
+- Botão para baixar uma cópia em **Conta > Backup**
+- Restaurar: `dotnet ConsultorioFinanceiro.Api.dll restaurar ARQUIVO --confirmar`. Sem `--confirmar`, só mostra os totais da
+  cópia. Sem arquivo, lista as que existem
+
+Detalhes em [docs/publicacao.md](docs/publicacao.md). O teste `Backup_restaurado_traz_de_volta_os_mesmos_totais` restaura uma
+cópia e compara os totais.
 
 ## Senha esquecida
 
@@ -198,6 +217,10 @@ removida, importações e exportações do Excel (só as quantidades e o períod
 tentativa errada (às vezes é a senha no campo errado). A verificação roda a cada início e pelo comando
 `verificar-registro`.
 
+O **registro de alterações** é outra tabela só-inclusão, `Alteracoes`, visível em **Conta**: correções de valor, vencimento,
+data e situação, exclusões e reajustes, com o antes, o depois e o momento. É gravado na mesma operação que faz a mudança
+(`RegistroDeAlteracoes`). Guarda o número do paciente, nunca o nome. Lançamentos novos e importações não entram.
+
 **6. Código e dependências**: versões exatas de todos os pacotes; actions do GitHub travadas pelo commit. No CI:
 testes, `dotnet list package --vulnerable --include-transitive` (falha com qualquer pacote vulnerável), CodeQL
 (`security-extended`), gitleaks no histórico inteiro, SBOM CycloneDX da imagem Docker como artefato, e Dependabot para
@@ -212,27 +235,35 @@ biblioteca nem script de terceiros. Também `X-Content-Type-Options: nosniff`, `
 `Cross-Origin-Opener-Policy`, CORS fechado (nenhuma origem liberada), erros sem detalhe interno e `Cache-Control:
 no-store` nas respostas da API.
 
-**8/9. Dados e LGPD**: o banco guarda a conta, as passkeys, o registro de segurança e, dos pacientes, só o que o
-controle financeiro precisa (nome, um contato, modalidade, valores, forma de pagamento e observações); nada de CPF nem
-prontuário. Paciente não é apagado, só inativado, porque o histórico financeiro depende dele. O IP fica no registro por
-segurança (interesse legítimo). As
-chaves que protegem o cookie ficam sem criptografia própria em `/data`: quem lê esse disco lê também o banco, então o
-acesso a ele deve ser restrito.
+**8. Backup**: cópia diária feita com o banco em uso, conferida, com as 30 últimas no servidor. A externa sai criptografada com
+AES-256-GCM, e a chave fica fora do armazenamento. O sistema nunca apaga cópias externas: com o bloqueio de 30 dias no bucket
+(passo a passo da publicação), nem quem invadir o servidor consegue destruí-las.
+
+**9. Dados e LGPD**. Ser paciente de uma psicóloga já é informação delicada, então tudo é tratado como dado sensível.
+- **Só o necessário**: nome, um contato, modalidade, valores, forma de pagamento e observações administrativas. Nada de CPF nem de
+  prontuário, com aviso na tela
+- **Cópia dos dados** de um paciente, em planilha, no cadastro dele. Só com os registros dele
+- **Anonimização** no cadastro: apaga nome, contato, observações e data do contrato, reescreve o arquivo do banco para não sobrar
+  o texto antigo e mantém sessões e valores. Não pode ser desfeita. As cópias de segurança guardam o nome até vencerem, em cerca de um mês, e
+  quem restaurar uma delas precisa anonimizar de novo
+- As duas ações e o download do backup pedem identidade confirmada e ficam no registro de segurança
+- Paciente não é apagado, só inativado ou anonimizado, porque o histórico financeiro depende dele
+- O IP fica no registro por segurança (interesse legítimo). As chaves que protegem o cookie ficam sem criptografia própria em
+  `/data`: quem lê esse disco lê também o banco, então o acesso a ele deve ser restrito
+
+Estas são medidas técnicas. A adequação à LGPD depende também da base legal, do termo entregue aos pacientes, dos contratos com a
+hospedagem e do uso no dia a dia, com orientação jurídica.
 
 ### Limites
 
 O que ainda não está feito, e por quê:
 
-- **Backup imutável** (cópia que nem quem administra a hospedagem consegue apagar ou alterar): entra com o passo a
-  passo de publicação e backup, na fase 7.
 - **Âncora do registro de segurança**: a corrente de hashes mostra alteração ou remoção no meio, mas não a remoção dos
-  últimos eventos por quem tem acesso ao arquivo do banco. Guardar o último hash fora do servidor (junto do backup
-  imutável) fecha isso na fase 7.
-- **DAST antes de cada versão** (varredura do sistema no ar, como o OWASP ZAP): precisa de um ambiente publicado;
-  entra na fase 7.
+  últimos eventos por quem tem acesso ao arquivo do banco. Comparar com a cópia externa do dia, que não pode ser alterada, resolve
+  à mão; não há conferência automática.
+- **DAST antes de cada versão** (varredura do sistema no ar, como o OWASP ZAP): ainda não faz parte do processo.
 - **Pentest por terceiros**: antes de dados reais de pacientes entrarem em produção.
-- **KMS / cofre gerenciado** para as chaves que protegem o cookie: hoje ficam no disco persistente. Depende da
-  hospedagem escolhida na fase 7.
+- **KMS / cofre gerenciado** para as chaves que protegem o cookie: ficam no disco persistente, porque o Render não oferece um.
 - **Teste das telas no navegador**: a cerimônia de passkey foi testada de ponta a ponta na API com um autenticador
   de software (chave P-256 gerada no teste); a ponte JavaScript (`passkeys.js`) ainda precisa de um teste manual em
   navegador real (celular e computador) antes da publicação.

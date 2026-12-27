@@ -1,0 +1,49 @@
+@inherits TelaComApi
+@inject Arquivos Arquivos
+@inject Calendario Calendario
+
+@if (backup is not null)
+{
+    <dl class="numeros">
+        <div><dt>Última cópia automática</dt><dd>@Dia(backup.Ultimo)</dd></div>
+        <div><dt>Cópias guardadas</dt><dd>@backup.Guardados de 30</dd></div>
+        <div><dt>Último envio externo</dt><dd>@(backup.ExternoLigado ? Dia(backup.UltimoEnvio) : "não configurado")</dd></div>
+    </dl>
+    @if (backup.FalhaExterna)
+    {
+        <p class="aviso aviso-atencao">O envio para fora do servidor falhou. O sistema tenta de novo a cada hora. Se continuar amanhã, avise quem cuida da hospedagem.</p>
+    }
+    else if (backup.Ultimo is null || backup.Ultimo < Calendario.Hoje.AddDays(-1))
+    {
+        <p class="aviso aviso-atencao">Não há cópia recente. Baixe uma agora e avise quem cuida da hospedagem.</p>
+    }
+}
+<p class="dica">A cópia baixada tem tudo, com nomes e valores, e não tem senha. Guarde-a em um lugar só seu e não a envie por mensagem.</p>
+<button type="button" class="btn" disabled="@Ocupado" @onclick="BaixarAsync">@(Ocupado ? "Preparando…" : "Baixar uma cópia agora")</button>
+@if (Erro is not null)
+{
+    <p class="mensagem-erro" role="alert">@Erro</p>
+}
+else if (baixado)
+{
+    <p class="aviso" role="status">Cópia baixada.</p>
+}
+
+@code {
+    private BackupResponse? backup;
+    private bool baixado;
+
+    protected override Task OnInitializedAsync() => ExecutarAsync(async () => backup = await Api.LerAsync<BackupResponse>("api/backup"));
+
+    private async Task BaixarAsync()
+    {
+        baixado = false;
+        await ExecutarAsync(() => Acesso.SensivelAsync(async () =>
+        {
+            await Arquivos.SalvarAsync(await Api.BaixarAsync("api/backup/baixar"));
+            baixado = true;
+        }));
+    }
+
+    private string Dia(DateOnly? dia) => dia is null ? "ainda não houve" : dia == Calendario.Hoje ? "hoje" : Formatos.Data(dia.Value);
+}

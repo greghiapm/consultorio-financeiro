@@ -16,7 +16,8 @@ FROM mcr.microsoft.com/dotnet/aspnet:10.0
 WORKDIR /app
 COPY --from=build /app .
 # o banco e as chaves do login ficam em /data, que precisa ser um disco persistente
-RUN mkdir -p /data && chown app:app /data
+# e a pasta .ssh é o que o terminal da hospedagem pede para abrir
+RUN mkdir -p /data /home/app/.ssh && chmod 700 /home/app/.ssh && chown -R app:app /data /home/app
 USER app
 ENV ASPNETCORE_HTTP_PORTS=8080 \
     Dados__Pasta=/data

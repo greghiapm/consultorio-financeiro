@@ -18,13 +18,17 @@
     <h1>@Titulo</h1>
     @if (Id is not null && campos is not null && !ativo)
     {
-        <span class="etiqueta">Inativo</span>
+        <span class="etiqueta">@(anonimizado ? "Anonimizado" : "Inativo")</span>
     }
 </div>
 
 @if (campos is null)
 {
     <p class="@(erro is null ? "dica" : "mensagem-erro")" role="status">@(erro ?? "Carregando…")</p>
+}
+else if (anonimizado)
+{
+    <p class="aviso" role="status">A identificação deste paciente foi apagada e o cadastro não muda mais. Sessões, cobranças e recebimentos continuam nos totais.</p>
 }
 else
 {
@@ -162,6 +166,10 @@ else
             <p class="dica">Inativar tira o paciente da lista de ativos e mantém o histórico.</p>
         }
     </EditForm>
+    @if (Id is not null)
+    {
+        <DadosDoPaciente Id="Id.Value" AoAnonimizar="CarregarAsync" />
+    }
 }
 
 @code {
@@ -169,18 +177,20 @@ else
 
     private PacienteRequest? campos;
     private string? nome, erro, aviso;
-    private bool ativo = true, ocupado;
+    private bool ativo = true, anonimizado, ocupado;
 
     private string Titulo => Id is null ? "Novo paciente" : nome ?? "Paciente";
 
     protected override async Task OnParametersSetAsync()
     {
-        (campos, nome, erro, aviso, ativo) = (null, null, null, null, true);
+        (campos, nome, erro, aviso, ativo, anonimizado) = (null, null, null, null, true, false);
         if (Id is null)
             campos = new();
         else
-            await ExecutarAsync(async () => Mostrar(await Api.LerAsync<PacienteResponse>($"api/pacientes/{Id}")));
+            await CarregarAsync();
     }
+
+    private Task CarregarAsync() => ExecutarAsync(async () => Mostrar(await Api.LerAsync<PacienteResponse>($"api/pacientes/{Id}")));
 
     private Task SalvarAsync() => ExecutarAsync(async () =>
     {
@@ -217,7 +227,7 @@ else
 
     private void Mostrar(PacienteResponse p)
     {
-        (nome, ativo) = (p.Nome, p.Ativo);
+        (nome, ativo, anonimizado) = (p.Nome, p.Ativo, p.Anonimizado);
         campos = new()
         {
             Nome = p.Nome, Contato = p.Contato, Modalidade = p.Modalidade, ValorCentavos = p.ValorCentavos,

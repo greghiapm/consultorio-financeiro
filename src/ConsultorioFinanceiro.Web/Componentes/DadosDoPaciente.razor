@@ -1,0 +1,71 @@
+@* Os direitos do paciente sobre os próprios dados: levar uma cópia e ser esquecido. *@
+@inherits TelaComApi
+@inject Arquivos Arquivos
+
+<section class="cartao">
+    <h2>Dados deste paciente</h2>
+    <p class="dica">Para quando o paciente pedir uma cópia dos próprios dados. A planilha traz cadastro, sessões, cobranças e pagamentos só dele.</p>
+    <div class="acoes">
+        <button type="button" class="btn btn-sec" disabled="@Ocupado" @onclick="ExportarAsync">Baixar os dados</button>
+        @if (!confirmando)
+        {
+            <button type="button" class="btn btn-sec" disabled="@Ocupado" @onclick="PerguntarAsync">Anonimizar</button>
+        }
+    </div>
+    @if (confirmando)
+    {
+        <p class="aviso aviso-atencao" role="status">
+            Anonimizar apaga nome, contato, observações e data do contrato, e não pode ser desfeito. Sessões e valores continuam nos totais.
+            As cópias de segurança já feitas guardam o nome por cerca de um mês.
+        </p>
+        @if (aReceber > 0)
+        {
+            <p class="aviso aviso-atencao">Ainda há @Formatos.Moeda(aReceber) a receber deste paciente. Depois de anonimizar, você não saberá de quem cobrar.</p>
+        }
+        <div class="acoes">
+            <button type="button" class="btn" disabled="@Ocupado" @onclick="AnonimizarAsync">Sim, apagar a identificação</button>
+            <button type="button" class="btn btn-sec" disabled="@Ocupado" @onclick="() => confirmando = false">Não</button>
+        </div>
+    }
+    @if (Erro is not null)
+    {
+        <p class="mensagem-erro" role="alert">@Erro</p>
+    }
+    else if (baixado)
+    {
+        <p class="aviso" role="status">Planilha baixada.</p>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public int Id { get; set; }
+    [Parameter] public EventCallback AoAnonimizar { get; set; }
+
+    private bool confirmando, baixado;
+    private long aReceber;
+
+    private async Task ExportarAsync()
+    {
+        baixado = false;
+        await ExecutarAsync(() => Acesso.SensivelAsync(async () =>
+        {
+            await Arquivos.SalvarAsync(await Api.BaixarAsync($"api/pacientes/{Id}/exportar"));
+            baixado = true;
+        }));
+    }
+
+    private Task PerguntarAsync() => ExecutarAsync(async () =>
+    {
+        baixado = false;
+        aReceber = (await Api.GravarAsync<BuscaDeCobrancasResponse>("api/cobrancas/buscar",
+            new BuscarCobrancasRequest { PacienteId = Id, Situacao = FiltroDeCobranca.EmAberto })).SaldoCentavos;
+        confirmando = true;
+    });
+
+    private Task AnonimizarAsync() => ExecutarAsync(() => Acesso.SensivelAsync(async () =>
+    {
+        await Api.GravarAsync<object?>($"api/pacientes/{Id}/anonimizar");
+        confirmando = false;
+        await AoAnonimizar.InvokeAsync();
+    }));
+}

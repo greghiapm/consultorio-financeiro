@@ -9,6 +9,7 @@ namespace ConsultorioFinanceiro.Api.Planilhas;
 /// <summary>Monta a planilha com pacientes, sessões, cobranças e recebimentos.</summary>
 public static class Exportador
 {
+    public const string TipoXlsx = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
     private const string Moeda = "\"R$\" #,##0.00";
     private const string Data = "dd/mm/yyyy";
 
@@ -17,13 +18,14 @@ public static class Exportador
     /// <param name="ano">
     /// Sessões pela data, cobranças pela competência e recebimentos pelo dia em que o dinheiro entrou. Sem valor, tudo.
     /// </param>
-    public static async Task<byte[]> ExportarAsync(FinanceiroDbContext db, DateOnly hoje, int? ano, CancellationToken ct)
+    /// <param name="pacienteId">Só os dados deste paciente. Depósitos de convênio ficam de fora, porque são de vários.</param>
+    public static async Task<byte[]> ExportarAsync(FinanceiroDbContext db, DateOnly hoje, int? ano, int? pacienteId, CancellationToken ct)
     {
         var inicio = new DateOnly(ano ?? 1, 1, 1);
         var fim = new DateOnly(ano ?? 9999, 12, 31);
 
-        var pacientes = await db.Pacientes.AsNoTracking().OrderBy(p => p.NomeBusca).ThenBy(p => p.Id).ToListAsync(ct);
-        var sessoes = await db.Sessoes.AsNoTracking().Where(s => s.Data >= inicio && s.Data <= fim).OrderBy(s => s.Data).ThenBy(s => s.Id)
+        var pacientes = await db.Pacientes.AsNoTracking().Where(p => pacienteId == null || p.Id == pacienteId).OrderBy(p => p.NomeBusca).ThenBy(p => p.Id).ToListAsync(ct);
+        var sessoes = await db.Sessoes.AsNoTracking().Where(s => s.Data >= inicio && s.Data <= fim && (pacienteId == null || s.PacienteId == pacienteId)).OrderBy(s => s.Data).ThenBy(s => s.Id)
             .Select(s => new
             {
                 s.Data,
@@ -39,9 +41,9 @@ public static class Exportador
                 Recebido = s.Cobranca!.Alocacoes.Sum(a => a.ValorCentavos),
                 RecebidoEm = s.Cobranca.Alocacoes.Max(a => (DateOnly?)a.Recebimento!.Data),
             }).ToListAsync(ct);
-        var cobrancas = await db.Cobrancas.Where(c => c.Competencia >= inicio && c.Competencia <= fim)
+        var cobrancas = await db.Cobrancas.Where(c => c.Competencia >= inicio && c.Competencia <= fim && (pacienteId == null || c.PacienteId == pacienteId))
             .OrderBy(c => c.Competencia).ThenBy(c => c.Vencimento).ThenBy(c => c.Id).LerAsync(hoje, ct);
-        var recebimentos = await db.Recebimentos.AsNoTracking().Where(r => r.Data >= inicio && r.Data <= fim).OrderBy(r => r.Data).ThenBy(r => r.Id)
+        var recebimentos = await db.Recebimentos.AsNoTracking().Where(r => r.Data >= inicio && r.Data <= fim && (pacienteId == null || r.PacienteId == pacienteId)).OrderBy(r => r.Data).ThenBy(r => r.Id)
             .Select(r => new
             {
                 r.Data,

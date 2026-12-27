@@ -16,6 +16,7 @@ public sealed class FinanceiroDbContext(DbContextOptions<FinanceiroDbContext> op
     public DbSet<Recebimento> Recebimentos => Set<Recebimento>();
     public DbSet<Alocacao> Alocacoes => Set<Alocacao>();
     public DbSet<VencimentoDeConvenio> VencimentosDeConvenio => Set<VencimentoDeConvenio>();
+    public DbSet<Alteracao> Alteracoes => Set<Alteracao>();
     public DbSet<RegraDeValor> Regras => Set<RegraDeValor>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder convencoes)
@@ -26,6 +27,8 @@ public sealed class FinanceiroDbContext(DbContextOptions<FinanceiroDbContext> op
         convencoes.Properties<SituacaoDaSessao>().HaveConversion<string>().HaveMaxLength(30);
         convencoes.Properties<SituacaoDaGuia>().HaveConversion<string>().HaveMaxLength(30);
         convencoes.Properties<FormaDePagamento>().HaveConversion<string>().HaveMaxLength(30);
+        convencoes.Properties<AssuntoDaAlteracao>().HaveConversion<string>().HaveMaxLength(30);
+        convencoes.Properties<AcaoDaAlteracao>().HaveConversion<string>().HaveMaxLength(30);
         convencoes.Properties<Periodicidade>().HaveConversion<string>().HaveMaxLength(30);
     }
 
@@ -118,6 +121,14 @@ public sealed class FinanceiroDbContext(DbContextOptions<FinanceiroDbContext> op
             // o próprio banco impede apagar uma cobrança com pagamento
             e.HasOne(a => a.Cobranca).WithMany(c => c.Alocacoes).HasForeignKey(a => a.CobrancaId).OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(a => new { a.RecebimentoId, a.CobrancaId }).IsUnique();
+        });
+
+        model.Entity<Alteracao>(e =>
+        {
+            e.HasIndex(a => a.PacienteId);
+            e.Property(a => a.Campo).HasMaxLength(100);
+            e.Property(a => a.De).HasMaxLength(200);
+            e.Property(a => a.Para).HasMaxLength(200);
         });
 
         model.Entity<VencimentoDeConvenio>().HasKey(v => v.Convenio);

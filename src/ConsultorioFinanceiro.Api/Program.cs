@@ -1,5 +1,6 @@
 using System.Threading.RateLimiting;
 using ConsultorioFinanceiro.Api.Acesso;
+using ConsultorioFinanceiro.Api.Backups;
 using ConsultorioFinanceiro.Api.Dados;
 using ConsultorioFinanceiro.Api.Endpoints;
 using ConsultorioFinanceiro.Api.Planilhas;
@@ -9,6 +10,13 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Scalar.AspNetCore;
 
+if (args.Contains("gerar-chave-de-backup"))
+{
+    Console.WriteLine(CifraDeBackup.NovaChave());
+    Console.Error.WriteLine("Use em Backup__Chave e guarde uma cópia fora do servidor: sem ela, os backups externos não abrem.");
+    return 0;
+}
+
 var builder = WebApplication.CreateBuilder(args);
 
 var pasta = new PastaDeDados(Path.Combine(builder.Environment.ContentRootPath,
@@ -16,7 +24,17 @@ var pasta = new PastaDeDados(Path.Combine(builder.Environment.ContentRootPath,
 
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<Calendario>();
-builder.Services.AddDbContext<FinanceiroDbContext>(o => o.UseSqlite(pasta.ConexaoDoBanco));
+builder.Services.AddSingleton(pasta);
+builder.Services.AddSingleton<RegistroDeAlteracoes>();
+builder.Services.AddDbContext<FinanceiroDbContext>((servicos, o) => o.UseSqlite(pasta.ConexaoDoBanco)
+    .AddInterceptors(servicos.GetRequiredService<RegistroDeAlteracoes>()));
+
+var backup = builder.Configuration.GetSection("Backup").Get<OpcoesDeBackup>() ?? new();
+builder.Services.AddSingleton(backup);
+builder.Services.AddHttpClient(nameof(ArmazenamentoExterno), http => http.Timeout = TimeSpan.FromMinutes(5));
+builder.Services.AddSingleton<ServicoDeBackup>();
+if (backup.Automatico)
+    builder.Services.AddHostedService<AgendaDeBackup>();
 
 // as chaves que protegem o cookie ficam no disco persistente: reiniciar não derruba o login
 builder.Services.AddDataProtection()
@@ -47,6 +65,10 @@ builder.Services.AddRateLimiter(o =>
 builder.Services.AddHsts(o => o.MaxAge = TimeSpan.FromDays(365));
 
 var app = builder.Build();
+
+if (args.Contains(ComandoRestaurar.Nome))
+    return await ComandoRestaurar.ExecutarAsync(args, pasta, backup, TimeProvider.System, Console.Out);
+backup.Conferir();
 
 await using (var escopo = app.Services.CreateAsyncScope())
 {
@@ -110,6 +132,7 @@ app.MapRecebimentos();
 app.MapAvaliacoes();
 app.MapPainel();
 app.MapPlanilhas();
+app.MapProtecao();
 app.MapFallback("/api/{**rota}", () => TypedResults.Problem("Rota não encontrada.", statusCode: StatusCodes.Status404NotFound));
 
 // o site: arquivos públicos, sem dados, porque a tela de entrada depende deles

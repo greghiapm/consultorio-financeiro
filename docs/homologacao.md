@@ -3,6 +3,43 @@
 Além dos testes automáticos, cada fase é percorrida com o sistema rodando, do ponto de vista de quem usa, só com dados
 fictícios. Este arquivo registra o que foi conferido. O aceite final é da usuária.
 
+## Fase 7: produção, 27/12/2026
+
+**Ambiente:** imagem Docker em modo de produção, com HTTPS, no Chromium em 375 px e 1280 px, sobre o banco da fase 3 com
+pacientes fictícios. O envio externo foi testado contra um servidor S3 de verdade rodando na mesma máquina (versitygw), que
+confere a assinatura de cada pedido.
+
+| Conferido | Resultado |
+| --- | --- |
+| O banco da fase 3 abre na versão nova, e a primeira cópia sai sozinha ao iniciar | Certo |
+| Baixar uma cópia pela tela Conta | Certo |
+| Mudar o valor de um paciente e excluir uma sessão aparecem no registro, com o antes, o depois e a hora | Certo |
+| Baixar os dados de um paciente traz só os registros dele | Certo |
+| Anonimizar avisa quanto ainda há a receber, pede confirmação e não muda nenhum total do painel | Certo |
+| O nome some das telas, do registro de alterações e do arquivo do banco | Certo |
+| Restaurar com o sistema no ar: o painel volta aos mesmos números, e o paciente volta com o nome | Certo |
+| Cópia externa enviada criptografada, baixada, decifrada e restaurada com os mesmos totais | Certo |
+| Chave de acesso errada: o envio é recusado, e o sistema segue funcionando e tenta de novo | Certo |
+| Nenhum nome de paciente nos endereços nem nos registros técnicos | Certo |
+| Percursos das fases 3 a 6 repetidos na versão nova | Certo |
+
+**Volume, com os limites do plano contratado** (512 MB de memória e meio processador): 5 anos, 100 pacientes e 15.000 sessões.
+
+| O quê | Tempo |
+| --- | --- |
+| Prévia da importação de 15.000 sessões | 3,3 s |
+| Importar | 27,5 s |
+| Exportar tudo | 4,5 s |
+| Recarregar a página até o painel aparecer | 1,1 s |
+| Abrir sessões, a receber ou pacientes | até 0,2 s |
+| Exportar um paciente e anonimizá-lo | 0,1 s e 0,4 s |
+| Baixar o backup | 0,3 s |
+
+A memória chegou a 385 MB, sem reinício. O banco ficou com 4,7 MB. Na internet, some o tempo da conexão.
+
+**Não conferido:** aparelhos reais, Safari, Firefox, o Microsoft Excel e o envio ao Cloudflare R2 de verdade, que depende das
+chaves da conta.
+
 ## Fase 6: Excel, 25/12/2026
 
 **Ambiente:** imagem Docker em modo de produção, com HTTPS, no Chromium em 375 px (celular) e 1280 px (computador), sobre o

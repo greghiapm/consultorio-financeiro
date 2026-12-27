@@ -65,7 +65,7 @@ public sealed class PacienteRequest : IValidatableObject
 public sealed record PacienteResponse(
     int Id, string Nome, string? Contato, Modalidade Modalidade, long? ValorCentavos,
     FormaDePagamento? Forma, Periodicidade? Periodicidade, int? DiaVencimento,
-    bool ContratoAssinado, DateOnly? ContratoData, string? Observacoes, bool Ativo);
+    bool ContratoAssinado, DateOnly? ContratoData, string? Observacoes, bool Ativo, bool Anonimizado = false);
 
 /// <summary>Vai no corpo do pedido, e não no endereço, para que o nome não apareça em URLs nem em logs.</summary>
 public sealed class BuscarPacientesRequest

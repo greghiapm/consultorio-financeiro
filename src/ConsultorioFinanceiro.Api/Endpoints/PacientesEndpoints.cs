@@ -75,6 +75,8 @@ public static class PacientesEndpoints
             return erro;
         if (await db.Pacientes.FindAsync([id], ct) is not { } paciente)
             return NaoEncontrado();
+        if (paciente.AnonimizadoEmUtc is not null)
+            return JaAnonimizado();
         Preencher(paciente, pedido);
         await db.SaveChangesAsync(ct);
         return TypedResults.Ok(Resposta(paciente));
@@ -85,10 +87,14 @@ public static class PacientesEndpoints
     {
         if (await db.Pacientes.FindAsync([id], ct) is not { } paciente)
             return NaoEncontrado();
+        if (paciente.AnonimizadoEmUtc is not null)
+            return JaAnonimizado();
         paciente.Ativo = pedido.Ativo;
         await db.SaveChangesAsync(ct);
         return TypedResults.Ok(Resposta(paciente));
     }
+
+    internal static ProblemHttpResult JaAnonimizado() => Respostas.Conflito("Este cadastro foi anonimizado e não muda mais.");
 
     private static ProblemHttpResult NaoEncontrado() => Respostas.NaoEncontrado("Paciente não encontrado.");
 
@@ -116,5 +122,5 @@ public static class PacientesEndpoints
 
     private static PacienteResponse Resposta(Paciente p) => new(
         p.Id, p.Nome, p.Contato, p.Modalidade, p.ValorCentavos, p.Forma, p.Periodicidade, p.DiaVencimento,
-        p.ContratoAssinado, p.ContratoData, p.Observacoes, p.Ativo);
+        p.ContratoAssinado, p.ContratoData, p.Observacoes, p.Ativo, p.AnonimizadoEmUtc is not null);
 }
