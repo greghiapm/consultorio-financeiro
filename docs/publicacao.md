@@ -28,10 +28,12 @@ pede os valores que não ficam no código:
 | `Backup__Externo__Endereco` | `https://ID_DA_CONTA.r2.cloudflarestorage.com/consultorio-backup` |
 | `Backup__Externo__Id` e `Backup__Externo__Segredo` | o par de chaves do R2 |
 
-Sem os três últimos o sistema funciona, mas só com as cópias no próprio disco, o que não basta para uso real.
+Todos podem ficar vazios na criação e ser preenchidos depois em **Environment**. Sem os três últimos o sistema funciona, mas só com as cópias no próprio disco, o que não basta para uso real.
 
 `Backup__Chave` é gerada pelo Render. **Copie-a para um gerenciador de senhas assim que o serviço nascer**: sem ela, as cópias
 externas não abrem, e ninguém consegue recuperá-la.
+
+Se o painel mostrar um endereço `onrender.com`, ele fica desligado: a entrada é só pelo endereço próprio.
 
 O serviço só é atualizado quando todos os testes do GitHub passam. Cada atualização tira o sistema do ar por alguns segundos.
 
@@ -40,7 +42,7 @@ O serviço só é atualizado quando todos os testes do GitHub passam. Cada atual
 1. No Render, em **Settings > Custom Domains**, copie o destino indicado para `financeiro.greghi.dev`.
 2. Na Cloudflare, no domínio `greghi.dev`, crie um registro **CNAME** `financeiro` com esse destino e a nuvem **cinza** (*DNS
    only*).
-3. Volte ao Render e verifique o domínio. O certificado HTTPS é emitido e renovado por ele.
+3. Em **SSL/TLS** da Cloudflare, use o modo **Full**. Volte ao Render e verifique o domínio. O certificado HTTPS é emitido e renovado por ele.
 
 As passkeys ficam presas ao endereço. Se ele mudar, entre com a senha e cadastre outras.
 

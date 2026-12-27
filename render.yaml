@@ -18,6 +18,9 @@ services:
       mountPath: /data
       sizeGB: 1
     envVars:
+      # evita que o Render procure a porta e reinicie a publicação
+      - key: PORT
+        value: "8080"
       - key: Proxy__Ativo
         value: "true"
       - key: Proxy__HeaderIp
