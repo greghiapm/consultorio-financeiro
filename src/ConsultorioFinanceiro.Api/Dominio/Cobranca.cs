@@ -6,9 +6,10 @@ namespace ConsultorioFinanceiro.Api.Dominio;
 /// O que há a receber. Nasce de uma sessão ou de uma parcela de avaliação. Pago, parcial e em atraso não são gravados:
 /// saem das alocações e do vencimento.
 /// </summary>
-public sealed class Cobranca
+public sealed class Cobranca : IDaUsuaria
 {
     public int Id { get; set; }
+    public int UsuariaId { get; set; }
     public int PacienteId { get; set; }
     public Paciente? Paciente { get; set; }
     public Modalidade Modalidade { get; set; }
@@ -34,6 +35,7 @@ public sealed class Cobranca
 
     public static Cobranca DaSessao(Sessao sessao, Paciente paciente, int? diaDoConvenio) => new()
     {
+        UsuariaId = sessao.UsuariaId,
         PacienteId = sessao.PacienteId,
         Modalidade = sessao.Modalidade,
         ValorCentavos = sessao.LiquidoCentavos,
@@ -48,9 +50,10 @@ public sealed class Cobranca
 }
 
 /// <summary>Avaliação neuropsicológica contratada: entrada e parcelas são cobranças.</summary>
-public sealed class Avaliacao
+public sealed class Avaliacao : IDaUsuaria
 {
     public int Id { get; set; }
+    public int UsuariaId { get; set; }
     public int PacienteId { get; set; }
     public Paciente? Paciente { get; set; }
     public long ValorCentavos { get; set; }
@@ -58,9 +61,10 @@ public sealed class Avaliacao
 }
 
 /// <summary>Dinheiro que entrou, de um paciente ou de um convênio. O que não foi alocado é crédito de quem pagou.</summary>
-public sealed class Recebimento
+public sealed class Recebimento : IDaUsuaria
 {
     public int Id { get; set; }
+    public int UsuariaId { get; set; }
     public DateOnly Data { get; set; }
     public long ValorCentavos { get; set; }
     public FormaDePagamento? Forma { get; set; }
@@ -73,9 +77,10 @@ public sealed class Recebimento
 }
 
 /// <summary>Parte de um recebimento aplicada em uma cobrança.</summary>
-public sealed class Alocacao
+public sealed class Alocacao : IDaUsuaria
 {
     public int Id { get; set; }
+    public int UsuariaId { get; set; }
     public int RecebimentoId { get; set; }
     public Recebimento? Recebimento { get; set; }
     public int CobrancaId { get; set; }
@@ -84,8 +89,9 @@ public sealed class Alocacao
 }
 
 /// <summary>Dia em que o convênio costuma pagar. Sem registro, vale o último dia do mês seguinte.</summary>
-public sealed class VencimentoDeConvenio
+public sealed class VencimentoDeConvenio : IDaUsuaria
 {
+    public int UsuariaId { get; set; }
     public Modalidade Convenio { get; set; }
     public int? Dia { get; set; }
 }

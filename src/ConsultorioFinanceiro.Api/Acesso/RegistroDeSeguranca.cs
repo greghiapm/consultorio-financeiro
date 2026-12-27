@@ -20,6 +20,7 @@ public static class TiposDeEvento
     public const string SaidaDeTodos = "saida-de-todos";
     public const string SenhaTrocada = "senha-trocada";
     public const string SenhaRedefinida = "senha-redefinida";
+    public const string ContaCriada = "conta-criada";
     public const string PasskeyCadastrada = "passkey-cadastrada";
     public const string PasskeyRemovida = "passkey-removida";
     public const string Exclusao = "exclusao";

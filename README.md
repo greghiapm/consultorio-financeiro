@@ -1,7 +1,7 @@
 # Consultório Financeiro
 
 Sistema web de **controle financeiro e registro de atendimentos** para uma psicóloga autônoma, no computador e no
-celular. Uso individual: uma única usuária.
+celular. Cada psicóloga tem a própria conta, e uma conta nunca vê os registros de outra.
 
 **Situação:** fase 6 de 7. Já funcionam o login com passkey ou senha, a troca de senha, o controle das sessões de
 acesso, o cadastro de pacientes, os valores dos convênios com reajuste por data, o registro de sessões, com faltas e
@@ -127,17 +127,40 @@ A hospedagem precisa de **disco persistente** em `/data` e de **HTTPS**. O passo
 restauração será escrito na fase 7. Atenção: trocar o domínio do site invalida as passkeys cadastradas (elas são
 presas ao `Passkeys__RpId`); a senha continua funcionando para cadastrar novas.
 
+## Contas
+
+A primeira conta nasce de `Acesso__UsuarioInicial` e `Acesso__SenhaInicial`. As outras, por enquanto, são criadas por
+quem administra a hospedagem (o cadastro pelo próprio site fica para a próxima etapa):
+
+```bash
+docker exec NOME_DO_CONTEINER dotnet ConsultorioFinanceiro.Api.dll criar-conta nome.do.usuario
+```
+
+O comando mostra uma senha provisória, trocada na primeira entrada. A conta nova começa com a tabela de valores inicial
+e sem pacientes.
+
+Como a separação funciona:
+
+- Pacientes, sessões, cobranças, avaliações, recebimentos, alocações, tabela de valores e vencimentos dos convênios
+  levam a conta (`UsuariaId`). Toda consulta do EF Core passa por um filtro com a conta de quem entrou; sem conta,
+  nenhum registro aparece. Registro de outra conta responde 404, como um que não existe
+- O registro novo recebe a conta de quem entrou. Gravar em outra conta, ou trocar a conta de um registro, é recusado
+- No banco, cada ligação (sessão → paciente, cobrança → sessão, alocação → cobrança e recebimento...) é uma chave
+  estrangeira composta com a conta. Mesmo um erro no código não consegue ligar um registro ao de outra conta
+- Os registros que já existiam passam a ser da primeira conta na atualização do banco
+- O registro de segurança continua um só, com a conta de cada evento
+
 ## Senha esquecida
 
 Não há tela nem e-mail de recuperação. Quem administra a hospedagem executa, com o sistema no ar:
 
 ```bash
-docker exec NOME_DO_CONTEINER dotnet ConsultorioFinanceiro.Api.dll redefinir-senha
+docker exec NOME_DO_CONTEINER dotnet ConsultorioFinanceiro.Api.dll redefinir-senha nome.do.usuario
 ```
 
-O comando mostra uma senha provisória, encerra os acessos abertos, desfaz um bloqueio por tentativas e obriga a troca
-na próxima entrada. As passkeys continuam valendo. Sem Docker:
-`dotnet run --project src/ConsultorioFinanceiro.Api -- redefinir-senha`.
+O comando mostra uma senha provisória, encerra os acessos abertos daquela conta, desfaz um bloqueio por tentativas e
+obriga a troca na próxima entrada. As passkeys continuam valendo. Com uma conta só, o usuário pode ser omitido. Sem
+Docker: `dotnet run --project src/ConsultorioFinanceiro.Api -- redefinir-senha nome.do.usuario`.
 
 Para conferir se o registro de segurança foi adulterado: `dotnet ConsultorioFinanceiro.Api.dll verificar-registro`
 (sai com código 2 se a corrente de hashes estiver quebrada). A mesma conferência roda a cada início do sistema.

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using ConsultorioFinanceiro.Api.Acesso;
 using ConsultorioFinanceiro.Api.Dados;
 using ConsultorioFinanceiro.Contratos;
 using Microsoft.Data.Sqlite;
@@ -400,9 +401,12 @@ public sealed class RecebimentosTests : IAsyncLifetime
         // um banco da fase 3, com uma sessão paga e uma falta abonada, atualizado para a versão atual
         await using var conexao = new SqliteConnection("Data Source=:memory:");
         await conexao.OpenAsync();
-        await using var db = new FinanceiroDbContext(new DbContextOptionsBuilder<FinanceiroDbContext>().UseSqlite(conexao).Options);
+        var conta = new ContaAtual();
+        await using var db = new FinanceiroDbContext(new DbContextOptionsBuilder<FinanceiroDbContext>().UseSqlite(conexao).Options, conta);
         await db.GetService<IMigrator>().MigrateAsync("Sessoes");
         await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO Usuarias (Id, Usuario, SenhaHash, DeveTrocarSenha, Selo, CriadaEmUtc, SenhaAlteradaEmUtc)
+            VALUES (1, 'ficticia', 'x', 0, 'x', '2040-01-01', '2040-01-01');
             INSERT INTO Pacientes (Id, Nome, NomeBusca, Modalidade, Periodicidade, DiaVencimento, ContratoAssinado, Ativo)
             VALUES (1, 'Fictício', 'ficticio', 'Particular', {periodicidade?.ToString()}, {dia}, 0, 1);
             INSERT INTO Sessoes (PacienteId, Data, Modalidade, Situacao, ValorCentavos, Percentual, BrutoCentavos, DescontoCentavos, LiquidoCentavos)
@@ -410,6 +414,7 @@ public sealed class RecebimentosTests : IAsyncLifetime
                    (1, '2040-01-30', 'Particular', 'FaltaAbonada', 10000, 0, 0, 0, 0);
             """);
         await db.Database.MigrateAsync();
+        conta.Usar(1); // os registros que já existiam passam a ser da primeira conta
 
         var cobranca = Assert.Single(await db.Cobrancas.ToListAsync());
         Assert.Equal((DateOnly.Parse(esperado), new DateOnly(2040, 1, 1), 100_00L), (cobranca.Vencimento, cobranca.Competencia, cobranca.ValorCentavos));

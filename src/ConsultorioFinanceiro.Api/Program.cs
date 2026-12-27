@@ -54,7 +54,9 @@ await using (var escopo = app.Services.CreateAsyncScope())
 }
 
 if (args.Contains(ComandoRedefinirSenha.Nome))
-    return await ComandoRedefinirSenha.ExecutarAsync(app.Services, Console.Out);
+    return await ComandoRedefinirSenha.ExecutarAsync(app.Services, args, Console.Out);
+if (args.Contains(ComandoCriarConta.Nome))
+    return await ComandoCriarConta.ExecutarAsync(app.Services, args, Console.Out);
 if (args.Contains(ComandoVerificarRegistro.Nome))
     return await ComandoVerificarRegistro.ExecutarAsync(app.Services, Console.Out);
 

@@ -122,3 +122,13 @@ internal static class Aparelho
     public static Task<HttpResponseMessage> TrocarSenhaAsync(this HttpClient http, string atual, string nova) =>
         http.GravarAsync("/api/acesso/senha", new TrocarSenhaRequest { SenhaAtual = atual, NovaSenha = nova });
 }
+
+internal static class BancoDeTeste
+{
+    /// <summary>O banco visto pela primeira conta (a de <see cref="ApiFactory.Usuario"/>), como nas telas dela.</summary>
+    public static ConsultorioFinanceiro.Api.Dados.FinanceiroDbContext BancoDaPrimeiraConta(this IServiceProvider servicos)
+    {
+        servicos.GetRequiredService<ContaAtual>().Usar(1);
+        return servicos.GetRequiredService<ConsultorioFinanceiro.Api.Dados.FinanceiroDbContext>();
+    }
+}

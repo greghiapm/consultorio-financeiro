@@ -162,7 +162,7 @@ public static class SessoesEndpoints
                 db.Cobrancas.Remove(sobrando);
             return;
         }
-        var dia = sessao.Modalidade.EhConvenio() ? (await db.VencimentosDeConvenio.FindAsync([sessao.Modalidade], ct))?.Dia : null;
+        var dia = sessao.Modalidade.EhConvenio() ? (await db.VencimentosDeConvenio.SingleOrDefaultAsync(v => v.Convenio == sessao.Modalidade, ct))?.Dia : null;
         if (sessao.Cobranca is not { } cobranca)
         {
             sessao.Cobranca = Cobranca.DaSessao(sessao, paciente, dia);

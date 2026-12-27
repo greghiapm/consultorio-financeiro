@@ -257,7 +257,7 @@ public sealed class SessoesTests : IAsyncLifetime
         var paciente = await PacienteAsync(Modalidade.Particular, 100_00);
         using (var escopo = _api.Services.CreateScope())
         {
-            var db = escopo.ServiceProvider.GetRequiredService<FinanceiroDbContext>();
+            var db = escopo.ServiceProvider.BancoDaPrimeiraConta();
             for (var i = 0; i <= SessoesEndpoints.PorPagina; i++)
             {
                 var sessao = new Sessao { PacienteId = paciente, Data = Hoje, Modalidade = Modalidade.Particular };

@@ -1,6 +1,6 @@
 namespace ConsultorioFinanceiro.Api.Dominio;
 
-/// <summary>A dona do consultório: o sistema é de uso individual.</summary>
+/// <summary>Uma conta: uma psicóloga. Cada conta só vê os próprios registros.</summary>
 public sealed class Usuaria
 {
     public int Id { get; set; }

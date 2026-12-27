@@ -227,7 +227,7 @@ public sealed class AcessoTests : IDisposable
         await EntrarComSenhaDefinitivaAsync();
 
         var saida = new StringWriter();
-        Assert.Equal(0, await ComandoRedefinirSenha.ExecutarAsync(_api.Services, saida));
+        Assert.Equal(0, await ComandoRedefinirSenha.ExecutarAsync(_api.Services, [], saida));
         const string rotulo = "Senha provisória: ";
         var provisoria = saida.ToString().Split('\n').Single(l => l.StartsWith(rotulo))[rotulo.Length..].Trim();
 

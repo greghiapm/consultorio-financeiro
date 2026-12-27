@@ -30,7 +30,7 @@ public sealed class PainelTests(ITestOutputHelper saida) : IAsyncLifetime
     private async Task GravarAsync(Action<FinanceiroDbContext> montar)
     {
         await using var escopo = _api.Services.CreateAsyncScope();
-        var db = escopo.ServiceProvider.GetRequiredService<FinanceiroDbContext>();
+        var db = escopo.ServiceProvider.BancoDaPrimeiraConta();
         montar(db);
         await db.SaveChangesAsync();
     }

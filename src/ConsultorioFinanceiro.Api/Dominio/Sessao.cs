@@ -6,9 +6,10 @@ namespace ConsultorioFinanceiro.Api.Dominio;
 /// Um atendimento. Modalidade, valor e percentual são cópias do momento do registro: mudar o cadastro ou reajustar o
 /// convênio não altera o que já foi registrado.
 /// </summary>
-public sealed class Sessao
+public sealed class Sessao : IDaUsuaria
 {
     public int Id { get; set; }
+    public int UsuariaId { get; set; }
     public int PacienteId { get; set; }
     public Paciente? Paciente { get; set; }
     public DateOnly Data { get; set; }

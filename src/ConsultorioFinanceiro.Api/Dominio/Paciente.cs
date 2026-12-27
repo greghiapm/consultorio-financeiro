@@ -4,9 +4,10 @@ using ConsultorioFinanceiro.Contratos;
 
 namespace ConsultorioFinanceiro.Api.Dominio;
 
-public sealed class Paciente
+public sealed class Paciente : IDaUsuaria
 {
     public int Id { get; set; }
+    public int UsuariaId { get; set; }
     public required string Nome { get; set; }
 
     /// <summary>Nome sem acentos e em minúsculas: o SQLite não ignora acentos na busca nem na ordenação.</summary>

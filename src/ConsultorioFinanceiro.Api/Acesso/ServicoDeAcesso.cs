@@ -14,6 +14,11 @@ public enum ResultadoDaSenha { Ok, Incorreta, Bloqueada }
 
 public enum ResultadoDaTroca { Ok, SenhaAtualIncorreta, Bloqueada, Vazada }
 
+public sealed record ResultadoDaRedefinicao(ResultadoDaRedefinicao.Situacoes Situacao, string? Usuario = null, string? Senha = null)
+{
+    public enum Situacoes { Ok, NaoEncontrada, InformeOUsuario }
+}
+
 /// <summary>Regras de senha, de bloqueio e de login. A senha só existe no banco como hash.</summary>
 public sealed class ServicoDeAcesso(
     FinanceiroDbContext db,
@@ -30,6 +35,7 @@ public sealed class ServicoDeAcesso(
     /// <summary>Última vez em que a usuária provou ser ela, com senha ou passkey (segundos Unix).</summary>
     public const string ClaimAutenticadoEm = "autenticado-em";
 
+    public const int TamanhoDoUsuario = 50;
     public const int FalhasParaBloquear = 10;
     public static readonly TimeSpan TempoDeBloqueio = TimeSpan.FromMinutes(15);
 
@@ -112,32 +118,76 @@ public sealed class ServicoDeAcesso(
             return true;
         if (string.IsNullOrWhiteSpace(usuario) || string.IsNullOrWhiteSpace(senha))
             return false;
-        if (senha.Length is < RegrasDeSenha.Minimo or > RegrasDeSenha.Maximo || usuario.Trim().Length > 50)
+        if (senha.Length is < RegrasDeSenha.Minimo or > RegrasDeSenha.Maximo || usuario.Trim().Length > TamanhoDoUsuario)
             throw new InvalidOperationException(
-                $"Acesso:SenhaInicial precisa ter de {RegrasDeSenha.Minimo} a {RegrasDeSenha.Maximo} caracteres, e Acesso:UsuarioInicial, no máximo 50.");
+                $"Acesso:SenhaInicial precisa ter de {RegrasDeSenha.Minimo} a {RegrasDeSenha.Maximo} caracteres, e Acesso:UsuarioInicial, no máximo {TamanhoDoUsuario}.");
 
         // a senha inicial é provisória (a troca é obrigatória), por isso não passa pela conferência de vazadas
-        var usuaria = new Usuaria { Usuario = usuario.Trim(), SenhaHash = "", Selo = "", CriadaEmUtc = Agora };
-        DefinirSenha(usuaria, senha, provisoria: true);
-        db.Usuarias.Add(usuaria);
-        await db.SaveChangesAsync();
+        await CriarAsync(usuario.Trim(), senha, CancellationToken.None);
         return true;
     }
 
-    /// <summary>Gera uma senha provisória para quem esqueceu a sua, desfaz o bloqueio e encerra os acessos abertos.</summary>
-    /// <returns>Null se ainda não houver usuária.</returns>
-    public async Task<(string Usuario, string Senha)?> RedefinirAsync()
+    /// <summary>
+    /// Cria a conta de outra psicóloga, com senha provisória (troca obrigatória na primeira entrada) e a tabela de
+    /// valores inicial. A conta nova não vê nada das outras.
+    /// </summary>
+    /// <returns>A senha provisória, ou null se o usuário já existir ou for inválido.</returns>
+    public async Task<string?> CriarContaAsync(string usuario, CancellationToken ct = default)
     {
-        if (await db.Usuarias.OrderBy(u => u.Id).FirstOrDefaultAsync() is not { } usuaria)
+        var nome = usuario.Trim();
+        if (nome.Length is 0 || nome.Length > TamanhoDoUsuario || nome.Any(char.IsWhiteSpace)
+            || await db.Usuarias.AnyAsync(u => u.Usuario == nome, ct))
             return null;
-        // sem letras e números que se confundem (0/O, 1/l/I): a senha é lida na tela e digitada
-        var senha = RandomNumberGenerator.GetString("ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789", 20);
+        var senha = SenhaProvisoria();
+        var usuaria = await CriarAsync(nome, senha, ct);
+        await registro.RegistrarAsync(TiposDeEvento.ContaCriada, usuaria.Id, "linha-de-comando", ct);
+        return senha;
+    }
+
+    private async Task<Usuaria> CriarAsync(string usuario, string senha, CancellationToken ct)
+    {
+        var usuaria = new Usuaria { Usuario = usuario, SenhaHash = "", Selo = "", CriadaEmUtc = Agora };
+        DefinirSenha(usuaria, senha, provisoria: true);
+        await using var transacao = await db.Database.BeginTransactionAsync(ct);
+        db.Usuarias.Add(usuaria);
+        await db.SaveChangesAsync(ct);
+        db.Regras.AddRange(ValoresIniciais.Para(usuaria.Id));
+        await db.SaveChangesAsync(ct);
+        await transacao.CommitAsync(ct);
+        return usuaria;
+    }
+
+    /// <summary>Gera uma senha provisória para quem esqueceu a sua, desfaz o bloqueio e encerra os acessos abertos.</summary>
+    /// <param name="usuario">Obrigatório quando há mais de uma conta.</param>
+    public async Task<ResultadoDaRedefinicao> RedefinirAsync(string? usuario = null)
+    {
+        Usuaria? usuaria;
+        if (string.IsNullOrWhiteSpace(usuario))
+        {
+            var contas = await db.Usuarias.OrderBy(u => u.Id).Take(2).ToListAsync();
+            if (contas.Count > 1)
+                return new(ResultadoDaRedefinicao.Situacoes.InformeOUsuario);
+            usuaria = contas.SingleOrDefault();
+        }
+        else
+        {
+            var nome = usuario.Trim();
+            usuaria = await db.Usuarias.SingleOrDefaultAsync(u => u.Usuario == nome);
+        }
+        if (usuaria is null)
+            return new(ResultadoDaRedefinicao.Situacoes.NaoEncontrada);
+
+        var senha = SenhaProvisoria();
         DefinirSenha(usuaria, senha, provisoria: true);
         (usuaria.FalhasSeguidas, usuaria.UltimaFalhaUtc, usuaria.BloqueadaAteUtc) = (0, null, null);
         await db.SaveChangesAsync();
         await registro.RegistrarAsync(TiposDeEvento.SenhaRedefinida, usuaria.Id, "linha-de-comando");
-        return (usuaria.Usuario, senha);
+        return new(ResultadoDaRedefinicao.Situacoes.Ok, usuaria.Usuario, senha);
     }
+
+    // sem letras e números que se confundem (0/O, 1/l/I): a senha é lida na tela e digitada
+    private static string SenhaProvisoria() =>
+        RandomNumberGenerator.GetString("ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789", 20);
 
     /// <param name="emitidoEm">Início da sessão; numa reautenticação, o da sessão atual.</param>
     public static ClaimsPrincipal Identidade(Usuaria usuaria, DateTimeOffset emitidoEm, DateTimeOffset autenticadoEm)

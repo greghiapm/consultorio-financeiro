@@ -31,7 +31,7 @@ public static class ValoresEndpoints
     {
         if (!convenio.EhConvenio())
             return Respostas.NaoEncontrado("Convênio não encontrado.");
-        if (await db.VencimentosDeConvenio.FindAsync([convenio], ct) is { } existente)
+        if (await db.VencimentosDeConvenio.SingleOrDefaultAsync(v => v.Convenio == convenio, ct) is { } existente)
             existente.Dia = pedido.Dia;
         else
             db.VencimentosDeConvenio.Add(new() { Convenio = convenio, Dia = pedido.Dia });

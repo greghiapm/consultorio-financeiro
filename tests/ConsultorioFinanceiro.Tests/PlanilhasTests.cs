@@ -89,7 +89,7 @@ public sealed class PlanilhasTests : IAsyncLifetime
     private async Task<T> NoBancoAsync<T>(Func<FinanceiroDbContext, Task<T>> consulta)
     {
         await using var escopo = _api.Services.CreateAsyncScope();
-        return await consulta(escopo.ServiceProvider.GetRequiredService<FinanceiroDbContext>());
+        return await consulta(escopo.ServiceProvider.BancoDaPrimeiraConta());
     }
 
     private Task<int[]> ContagemAsync() => NoBancoAsync(async db => new[]

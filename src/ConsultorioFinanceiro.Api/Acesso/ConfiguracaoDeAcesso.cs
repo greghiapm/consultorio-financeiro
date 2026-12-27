@@ -41,6 +41,7 @@ public static class ConfiguracaoDeAcesso
 
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddMemoryCache();
+        builder.Services.AddScoped<ContaAtual>();
         builder.Services.AddScoped<ServicoDeAcesso>();
         builder.Services.AddScoped<ServicoDePasskeys>();
         builder.Services.AddScoped<RegistroDeSeguranca>();
