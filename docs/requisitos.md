@@ -32,7 +32,7 @@ descrito em [homologacao.md](homologacao.md).
 
 | Item | Tela | Situação |
 | --- | --- | --- |
-| Pagamento individual ou agrupado por convênio | Receber > Novo recebimento | Conferido |
+| Pagamento individual ou agrupado por convênio | Receber > Registrar recebimento | Conferido |
 | Integral, parcial, antecipado ou pendente | Receber | Conferido |
 | Mês de competência separado da data do recebimento | Receber > cobrança e recebimento | Conferido |
 | Avaliação: entrada, parcelas, saldo e vencimentos próprios | Pacientes > cadastro > Entrada e parcelas | Conferido |

@@ -20,8 +20,9 @@ Errou? Em **Sessões**, toque na sessão para corrigir ou excluir. Se ela já fo
 Em **Receber**, toque em **Receber** ao lado da cobrança e confirme o valor e a data.
 
 - **Só uma parte:** digite o valor recebido. O resto continua a receber.
-- **Depósito de convênio:** escolha o convênio como pagador, digite o valor do depósito e marque as sessões que ele paga.
-- **Pagamento antecipado:** o que sobra vira crédito, e você escolhe quando usar.
+- **Depósito de convênio:** toque em **Registrar recebimento**, escolha o convênio, marque as sessões que ele pagou e digite o valor
+  do depósito.
+- **Pagamento antecipado:** em **Registrar recebimento**, escolha o paciente. O que sobra vira crédito, e você decide quando usar.
 
 ## Guias dos convênios
 
