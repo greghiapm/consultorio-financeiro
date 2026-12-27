@@ -45,7 +45,7 @@ public static class CamposDaImportacao
     private static readonly DefinicaoDeCampo[] Pacientes =
     [
         new(CampoDaPlanilha.Paciente, true, "", "Paciente", "Nome", "Nome completo", "Cliente"),
-        new(CampoDaPlanilha.Modalidade, true, "Particular, avaliação, CABEFI, Hospitalar ou social.", "Modalidade", "Convênio", "Plano", "Categoria"),
+        new(CampoDaPlanilha.Modalidade, true, "Particular, avaliação, social ou o nome de um convênio cadastrado.", "Modalidade", "Convênio", "Plano", "Categoria"),
         new(CampoDaPlanilha.Valor, false, "Obrigatório no particular e no social.", "Valor do atendimento", "Valor", "Valor da sessão", "Valor bruto", "Preço"),
         new(CampoDaPlanilha.Contato, false, "", "Contato", "Telefone", "Celular", "WhatsApp", "E-mail", "Email"),
         new(CampoDaPlanilha.Forma, false, "Pix, dinheiro, cartão ou transferência.", "Forma de pagamento", "Forma", "Pagamento"),
@@ -62,7 +62,7 @@ public static class CamposDaImportacao
         new(CampoDaPlanilha.Paciente, true, "Precisa já estar cadastrado, com o mesmo nome.", "Paciente", "Nome", "Nome completo", "Cliente"),
         new(CampoDaPlanilha.Data, true, "", "Data", "Data da sessão", "Data do atendimento", "Dia"),
         new(CampoDaPlanilha.Modalidade, false, "Sem a coluna, vale a do cadastro.", "Modalidade", "Convênio", "Plano", "Categoria"),
-        new(CampoDaPlanilha.Tipo, false, "Nos convênios: inicial, regular, guia simples ou guia dupla. Também é lido da modalidade.", "Tipo de atendimento", "Tipo", "Atendimento"),
+        new(CampoDaPlanilha.Tipo, false, "Nos convênios, o nome de um tipo de atendimento do convênio. Também é lido da modalidade.", "Tipo de atendimento", "Tipo", "Atendimento"),
         new(CampoDaPlanilha.Situacao, false, "Presença, falta cobrada, falta abonada ou cancelamento. Vazia, vale presença.", "Situação", "Status", "Presença", "Comparecimento"),
         new(CampoDaPlanilha.Guia, false, "A entregar, entregue, faturada ou retida.", "Guia", "Situação da guia"),
         new(CampoDaPlanilha.Valor, false, "Antes do desconto. Vazio, vale o do cadastro ou o da tabela do convênio.", "Valor bruto", "Valor", "Valor da sessão", "Valor do atendimento", "Preço"),

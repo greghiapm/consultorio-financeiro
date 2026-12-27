@@ -132,3 +132,71 @@ internal static class BancoDeTeste
         return servicos.GetRequiredService<ConsultorioFinanceiro.Api.Dados.FinanceiroDbContext>();
     }
 }
+
+/// <summary>Os tipos de atendimento dos dois convênios usados nos testes, com os valores da primeira cliente.</summary>
+public enum TipoDeTeste { Inicial, Regular, GuiaSimples, GuiaDupla }
+
+/// <summary>A modalidade, com os dois convênios dos testes no lugar de "Convênio".</summary>
+public enum ModalidadeDeTeste { Particular, AvaliacaoNeuropsicologica, Social, Cabefi, Hospitalar }
+
+public static class Modalidades
+{
+    public static Modalidade Real(this ModalidadeDeTeste modalidade) => modalidade switch
+    {
+        ModalidadeDeTeste.Particular => Modalidade.Particular,
+        ModalidadeDeTeste.AvaliacaoNeuropsicologica => Modalidade.AvaliacaoNeuropsicologica,
+        ModalidadeDeTeste.Social => Modalidade.Social,
+        _ => Modalidade.Convenio,
+    };
+}
+
+/// <summary>Os convênios CABEFI e Hospitalar cadastrados pelas rotas, como uma conta faria.</summary>
+public sealed record ConveniosDeTeste(int Cabefi, int Hospitalar, IReadOnlyDictionary<TipoDeTeste, int> Tipos)
+{
+    public int Tipo(TipoDeTeste tipo) => Tipos[tipo];
+
+    public int ConvenioDo(TipoDeTeste tipo) => tipo is TipoDeTeste.Inicial or TipoDeTeste.Regular ? Cabefi : Hospitalar;
+
+    public int? ConvenioDe(ModalidadeDeTeste modalidade) => modalidade switch
+    {
+        ModalidadeDeTeste.Cabefi => Cabefi,
+        ModalidadeDeTeste.Hospitalar => Hospitalar,
+        _ => null,
+    };
+
+    public int? TipoId(TipoDeTeste? tipo) => tipo is { } t ? Tipos[t] : null;
+
+    public PacienteRequest Cadastro(ModalidadeDeTeste modalidade, long? valor = null, string nome = "Paciente Fictício") =>
+        new() { Nome = nome, Modalidade = modalidade.Real(), ConvenioId = ConvenioDe(modalidade), ValorCentavos = valor };
+
+    /// <summary>Paciente de convênio, para a modalidade e o convênio irem juntos.</summary>
+    public PacienteRequest Paciente(int convenio, string nome = "Paciente Fictício") =>
+        new() { Nome = nome, Modalidade = Modalidade.Convenio, ConvenioId = convenio };
+}
+
+internal static class Convenios
+{
+    public static async Task<ConveniosDeTeste> CadastrarConveniosAsync(this HttpClient http, int? diaCabefi = null)
+    {
+        var cabefi = await CadastrarAsync(http, "CABEFI", diaCabefi, ("Atendimento inicial", 107_00, 8_00), ("Atendimento regular", 53_50, 8_00));
+        var hospitalar = await CadastrarAsync(http, "Hospitalar", null, ("Guia simples", 33_00, 10_00), ("Guia dupla", 66_00, 10_00));
+        return new(cabefi.Id, hospitalar.Id, new Dictionary<TipoDeTeste, int>
+        {
+            [TipoDeTeste.Inicial] = cabefi.Tipos[0].Id,
+            [TipoDeTeste.Regular] = cabefi.Tipos[1].Id,
+            [TipoDeTeste.GuiaSimples] = hospitalar.Tipos[0].Id,
+            [TipoDeTeste.GuiaDupla] = hospitalar.Tipos[1].Id,
+        });
+    }
+
+    private static async Task<ConvenioResponse> CadastrarAsync(HttpClient http, string nome, int? dia, params (string Nome, long Bruto, long Percentual)[] tipos)
+    {
+        var resposta = await http.GravarAsync("/api/convenios", new NovoConvenioRequest
+        {
+            Nome = nome, DiaVencimento = dia,
+            Tipos = [.. tipos.Select(t => new NovoTipoRequest { Nome = t.Nome, BrutoCentavos = t.Bruto, Percentual = t.Percentual })],
+        });
+        Assert.Equal(System.Net.HttpStatusCode.Created, resposta.StatusCode);
+        return (await resposta.Content.ReadFromJsonAsync<ConvenioResponse>())!;
+    }
+}

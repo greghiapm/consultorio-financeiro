@@ -28,7 +28,7 @@ else
         @foreach (var p in opcoes)
         {
             <li @key="p.Id">
-                <button type="button" class="pessoa" @onclick="() => Escolhido.InvokeAsync(p)">@p.Nome <Etiqueta Modalidade="p.Modalidade" /></button>
+                <button type="button" class="pessoa" @onclick="() => Escolhido.InvokeAsync(p)">@p.Nome <Etiqueta Modalidade="p.Modalidade" Convenio="@p.Convenio" /></button>
             </li>
         }
     </ul>

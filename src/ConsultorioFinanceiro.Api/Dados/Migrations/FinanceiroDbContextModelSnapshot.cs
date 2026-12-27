@@ -84,6 +84,9 @@ namespace ConsultorioFinanceiro.Api.Dados.Migrations
                     b.Property<DateOnly>("Competencia")
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("ConvenioId")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("Modalidade")
                         .IsRequired()
                         .HasMaxLength(30)
@@ -115,6 +118,8 @@ namespace ConsultorioFinanceiro.Api.Dados.Migrations
 
                     b.HasIndex("UsuariaId", "Competencia");
 
+                    b.HasIndex("UsuariaId", "ConvenioId");
+
                     b.HasIndex("UsuariaId", "PacienteId");
 
                     b.HasIndex("UsuariaId", "SessaoId")
@@ -128,6 +133,35 @@ namespace ConsultorioFinanceiro.Api.Dados.Migrations
 
                             t.HasCheckConstraint("CK_Cobrancas_Valor", "ValorCentavos > 0");
                         });
+                });
+
+            modelBuilder.Entity("ConsultorioFinanceiro.Api.Dominio.Convenio", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("Ativo")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("DiaVencimento")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Nome")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("TEXT")
+                        .UseCollation("NOCASE");
+
+                    b.Property<int>("UsuariaId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UsuariaId", "Nome")
+                        .IsUnique();
+
+                    b.ToTable("Convenios");
                 });
 
             modelBuilder.Entity("ConsultorioFinanceiro.Api.Dominio.EventoDeSeguranca", b =>
@@ -198,6 +232,9 @@ namespace ConsultorioFinanceiro.Api.Dados.Migrations
                     b.Property<DateOnly?>("ContratoData")
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("ConvenioId")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int?>("DiaVencimento")
                         .HasColumnType("INTEGER");
 
@@ -235,6 +272,8 @@ namespace ConsultorioFinanceiro.Api.Dados.Migrations
                         .HasColumnType("INTEGER");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("UsuariaId", "ConvenioId");
 
                     b.HasIndex("UsuariaId", "NomeBusca");
 
@@ -296,9 +335,8 @@ namespace ConsultorioFinanceiro.Api.Dados.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
-                    b.Property<string>("Convenio")
-                        .HasMaxLength(30)
-                        .HasColumnType("TEXT");
+                    b.Property<int?>("ConvenioId")
+                        .HasColumnType("INTEGER");
 
                     b.Property<DateOnly>("Data")
                         .HasColumnType("TEXT");
@@ -318,13 +356,15 @@ namespace ConsultorioFinanceiro.Api.Dados.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("UsuariaId", "ConvenioId");
+
                     b.HasIndex("UsuariaId", "Data");
 
                     b.HasIndex("UsuariaId", "PacienteId");
 
                     b.ToTable("Recebimentos", t =>
                         {
-                            t.HasCheckConstraint("CK_Recebimentos_Pagador", "(PacienteId IS NULL) <> (Convenio IS NULL)");
+                            t.HasCheckConstraint("CK_Recebimentos_Pagador", "(PacienteId IS NULL) <> (ConvenioId IS NULL)");
 
                             t.HasCheckConstraint("CK_Recebimentos_Valor", "ValorCentavos > 0");
                         });
@@ -339,18 +379,11 @@ namespace ConsultorioFinanceiro.Api.Dados.Migrations
                     b.Property<long>("BrutoCentavos")
                         .HasColumnType("INTEGER");
 
-                    b.Property<string>("Modalidade")
-                        .IsRequired()
-                        .HasMaxLength(30)
-                        .HasColumnType("TEXT");
-
                     b.Property<long>("Percentual")
                         .HasColumnType("INTEGER");
 
-                    b.Property<string>("Tipo")
-                        .IsRequired()
-                        .HasMaxLength(30)
-                        .HasColumnType("TEXT");
+                    b.Property<int>("TipoId")
+                        .HasColumnType("INTEGER");
 
                     b.Property<int>("UsuariaId")
                         .HasColumnType("INTEGER");
@@ -360,8 +393,10 @@ namespace ConsultorioFinanceiro.Api.Dados.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("UsuariaId", "Modalidade", "Tipo", "VigenteDesde")
+                    b.HasIndex("TipoId", "VigenteDesde")
                         .IsUnique();
+
+                    b.HasIndex("UsuariaId", "TipoId");
 
                     b.ToTable("Regras");
                 });
@@ -373,6 +408,9 @@ namespace ConsultorioFinanceiro.Api.Dados.Migrations
                         .HasColumnType("INTEGER");
 
                     b.Property<long>("BrutoCentavos")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("ConvenioId")
                         .HasColumnType("INTEGER");
 
                     b.Property<DateOnly>("Data")
@@ -404,9 +442,8 @@ namespace ConsultorioFinanceiro.Api.Dados.Migrations
                         .HasMaxLength(30)
                         .HasColumnType("TEXT");
 
-                    b.Property<string>("Tipo")
-                        .HasMaxLength(30)
-                        .HasColumnType("TEXT");
+                    b.Property<int?>("TipoId")
+                        .HasColumnType("INTEGER");
 
                     b.Property<int>("UsuariaId")
                         .HasColumnType("INTEGER");
@@ -418,11 +455,43 @@ namespace ConsultorioFinanceiro.Api.Dados.Migrations
 
                     b.HasIndex("PacienteId", "Data");
 
+                    b.HasIndex("UsuariaId", "ConvenioId");
+
                     b.HasIndex("UsuariaId", "Data");
 
                     b.HasIndex("UsuariaId", "PacienteId");
 
+                    b.HasIndex("UsuariaId", "TipoId");
+
                     b.ToTable("Sessoes");
+                });
+
+            modelBuilder.Entity("ConsultorioFinanceiro.Api.Dominio.TipoDoConvenio", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("ConvenioId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Nome")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("TEXT")
+                        .UseCollation("NOCASE");
+
+                    b.Property<int>("UsuariaId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ConvenioId", "Nome")
+                        .IsUnique();
+
+                    b.HasIndex("UsuariaId", "ConvenioId");
+
+                    b.ToTable("TiposDeConvenio", (string)null);
                 });
 
             modelBuilder.Entity("ConsultorioFinanceiro.Api.Dominio.Usuaria", b =>
@@ -478,23 +547,6 @@ namespace ConsultorioFinanceiro.Api.Dados.Migrations
                         .IsUnique();
 
                     b.ToTable("Usuarias");
-                });
-
-            modelBuilder.Entity("ConsultorioFinanceiro.Api.Dominio.VencimentoDeConvenio", b =>
-                {
-                    b.Property<int>("UsuariaId")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<string>("Convenio")
-                        .HasMaxLength(30)
-                        .HasColumnType("TEXT");
-
-                    b.Property<int?>("Dia")
-                        .HasColumnType("INTEGER");
-
-                    b.HasKey("UsuariaId", "Convenio");
-
-                    b.ToTable("VencimentosDeConvenio");
                 });
 
             modelBuilder.Entity("ConsultorioFinanceiro.Api.Dominio.Alocacao", b =>
@@ -556,6 +608,12 @@ namespace ConsultorioFinanceiro.Api.Dados.Migrations
                         .HasPrincipalKey("UsuariaId", "Id")
                         .OnDelete(DeleteBehavior.Cascade);
 
+                    b.HasOne("ConsultorioFinanceiro.Api.Dominio.Convenio", "Convenio")
+                        .WithMany()
+                        .HasForeignKey("UsuariaId", "ConvenioId")
+                        .HasPrincipalKey("UsuariaId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("ConsultorioFinanceiro.Api.Dominio.Paciente", "Paciente")
                         .WithMany()
                         .HasForeignKey("UsuariaId", "PacienteId")
@@ -571,9 +629,20 @@ namespace ConsultorioFinanceiro.Api.Dados.Migrations
 
                     b.Navigation("Avaliacao");
 
+                    b.Navigation("Convenio");
+
                     b.Navigation("Paciente");
 
                     b.Navigation("Sessao");
+                });
+
+            modelBuilder.Entity("ConsultorioFinanceiro.Api.Dominio.Convenio", b =>
+                {
+                    b.HasOne("ConsultorioFinanceiro.Api.Dominio.Usuaria", null)
+                        .WithMany()
+                        .HasForeignKey("UsuariaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("ConsultorioFinanceiro.Api.Dominio.Paciente", b =>
@@ -583,6 +652,14 @@ namespace ConsultorioFinanceiro.Api.Dados.Migrations
                         .HasForeignKey("UsuariaId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("ConsultorioFinanceiro.Api.Dominio.Convenio", "Convenio")
+                        .WithMany()
+                        .HasForeignKey("UsuariaId", "ConvenioId")
+                        .HasPrincipalKey("UsuariaId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Convenio");
                 });
 
             modelBuilder.Entity("ConsultorioFinanceiro.Api.Dominio.Passkey", b =>
@@ -604,11 +681,19 @@ namespace ConsultorioFinanceiro.Api.Dados.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("ConsultorioFinanceiro.Api.Dominio.Convenio", "Convenio")
+                        .WithMany()
+                        .HasForeignKey("UsuariaId", "ConvenioId")
+                        .HasPrincipalKey("UsuariaId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("ConsultorioFinanceiro.Api.Dominio.Paciente", "Paciente")
                         .WithMany()
                         .HasForeignKey("UsuariaId", "PacienteId")
                         .HasPrincipalKey("UsuariaId", "Id")
                         .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Convenio");
 
                     b.Navigation("Paciente");
                 });
@@ -620,6 +705,15 @@ namespace ConsultorioFinanceiro.Api.Dados.Migrations
                         .HasForeignKey("UsuariaId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("ConsultorioFinanceiro.Api.Dominio.TipoDoConvenio", "Tipo")
+                        .WithMany()
+                        .HasForeignKey("UsuariaId", "TipoId")
+                        .HasPrincipalKey("UsuariaId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Tipo");
                 });
 
             modelBuilder.Entity("ConsultorioFinanceiro.Api.Dominio.Sessao", b =>
@@ -630,6 +724,12 @@ namespace ConsultorioFinanceiro.Api.Dados.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("ConsultorioFinanceiro.Api.Dominio.Convenio", "Convenio")
+                        .WithMany()
+                        .HasForeignKey("UsuariaId", "ConvenioId")
+                        .HasPrincipalKey("UsuariaId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("ConsultorioFinanceiro.Api.Dominio.Paciente", "Paciente")
                         .WithMany()
                         .HasForeignKey("UsuariaId", "PacienteId")
@@ -637,16 +737,35 @@ namespace ConsultorioFinanceiro.Api.Dados.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("ConsultorioFinanceiro.Api.Dominio.TipoDoConvenio", "Tipo")
+                        .WithMany()
+                        .HasForeignKey("UsuariaId", "TipoId")
+                        .HasPrincipalKey("UsuariaId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Convenio");
+
                     b.Navigation("Paciente");
+
+                    b.Navigation("Tipo");
                 });
 
-            modelBuilder.Entity("ConsultorioFinanceiro.Api.Dominio.VencimentoDeConvenio", b =>
+            modelBuilder.Entity("ConsultorioFinanceiro.Api.Dominio.TipoDoConvenio", b =>
                 {
                     b.HasOne("ConsultorioFinanceiro.Api.Dominio.Usuaria", null)
                         .WithMany()
                         .HasForeignKey("UsuariaId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("ConsultorioFinanceiro.Api.Dominio.Convenio", "Convenio")
+                        .WithMany("Tipos")
+                        .HasForeignKey("UsuariaId", "ConvenioId")
+                        .HasPrincipalKey("UsuariaId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Convenio");
                 });
 
             modelBuilder.Entity("ConsultorioFinanceiro.Api.Dominio.Avaliacao", b =>
@@ -657,6 +776,11 @@ namespace ConsultorioFinanceiro.Api.Dados.Migrations
             modelBuilder.Entity("ConsultorioFinanceiro.Api.Dominio.Cobranca", b =>
                 {
                     b.Navigation("Alocacoes");
+                });
+
+            modelBuilder.Entity("ConsultorioFinanceiro.Api.Dominio.Convenio", b =>
+                {
+                    b.Navigation("Tipos");
                 });
 
             modelBuilder.Entity("ConsultorioFinanceiro.Api.Dominio.Recebimento", b =>

@@ -14,7 +14,7 @@ public static class CobrancasEndpoints
 
     // a situação é completada por LerAsync, com a regra de RegrasDeCobranca
     private static readonly Expression<Func<Cobranca, CobrancaResponse>> Resposta = c => new CobrancaResponse(
-        c.Id, c.PacienteId, c.Paciente!.Nome, c.Modalidade,
+        c.Id, c.PacienteId, c.Paciente!.Nome, c.Modalidade, c.ConvenioId, c.Convenio == null ? null : c.Convenio.Nome,
         c.SessaoId, c.Sessao == null ? null : c.Sessao.Data,
         c.AvaliacaoId, c.Parcela, c.Avaliacao == null ? 0 : c.Avaliacao.Parcelas.Count(p => p.Parcela > 0),
         c.Competencia, c.Vencimento, c.ValorCentavos, c.Alocacoes.Sum(a => a.ValorCentavos), default);
@@ -37,10 +37,9 @@ public static class CobrancasEndpoints
 
     /// <summary>As cobranças que o pagador pode quitar: as do convênio, ou as do paciente fora de convênio.</summary>
     internal static IQueryable<Cobranca> Do(this IQueryable<Cobranca> cobrancas, PagadorRequest pagador) =>
-        pagador.Convenio is { } convenio
-            ? cobrancas.Where(c => c.Modalidade == convenio)
-            : cobrancas.Where(c => c.PacienteId == pagador.PacienteId
-                && c.Modalidade != Modalidade.Cabefi && c.Modalidade != Modalidade.Hospitalar);
+        pagador.ConvenioId is { } convenio
+            ? cobrancas.Where(c => c.ConvenioId == convenio)
+            : cobrancas.Where(c => c.PacienteId == pagador.PacienteId && c.ConvenioId == null);
 
     private static IQueryable<Cobranca> EmAberto(this IQueryable<Cobranca> cobrancas) =>
         cobrancas.Where(c => c.Alocacoes.Sum(a => a.ValorCentavos) < c.ValorCentavos);

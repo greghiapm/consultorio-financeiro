@@ -54,6 +54,24 @@ else
                     </InputSelect>
                     <ValidationMessage For="() => campos.Modalidade" />
                 </label>
+                @if (campos.Modalidade == Modalidade.Convenio)
+                {
+                    <label>
+                        Convênio
+                        <InputSelect @bind-Value="campos.ConvenioId">
+                            <option value="">Escolha</option>
+                            @foreach (var c in convenios.Where(c => c.Ativo || c.Id == campos.ConvenioId))
+                            {
+                                <option value="@c.Id" @key="c.Id">@c.Nome</option>
+                            }
+                        </InputSelect>
+                        <ValidationMessage For="() => campos.ConvenioId" />
+                        @if (convenios.Count == 0)
+                        {
+                            <span class="dica">Cadastre o convênio antes, em <a href="valores">Convênios e valores</a>.</span>
+                        }
+                    </label>
+                }
             </div>
         </section>
 
@@ -62,7 +80,7 @@ else
             <div class="campos">
                 @if (campos.Modalidade?.EhConvenio() == true)
                 {
-                    <p class="aviso largo">O valor vem da tabela do convênio, em <a href="valores">Valores</a>.</p>
+                    <p class="aviso largo">O valor vem da tabela do convênio, em <a href="valores">Convênios e valores</a>.</p>
                 }
                 else if (campos.Modalidade == Modalidade.AvaliacaoNeuropsicologica)
                 {
@@ -168,6 +186,7 @@ else
     [Parameter] public int? Id { get; set; }
 
     private PacienteRequest? campos;
+    private List<ConvenioResponse> convenios = [];
     private string? nome, erro, aviso;
     private bool ativo = true, ocupado;
 
@@ -176,6 +195,7 @@ else
     protected override async Task OnParametersSetAsync()
     {
         (campos, nome, erro, aviso, ativo) = (null, null, null, null, true);
+        await ExecutarAsync(async () => convenios = await Api.LerAsync<List<ConvenioResponse>>("api/convenios"));
         if (Id is null)
             campos = new();
         else
@@ -220,7 +240,7 @@ else
         (nome, ativo) = (p.Nome, p.Ativo);
         campos = new()
         {
-            Nome = p.Nome, Contato = p.Contato, Modalidade = p.Modalidade, ValorCentavos = p.ValorCentavos,
+            Nome = p.Nome, Contato = p.Contato, Modalidade = p.Modalidade, ConvenioId = p.ConvenioId, ValorCentavos = p.ValorCentavos,
             Forma = p.Forma, Periodicidade = p.Periodicidade, DiaVencimento = p.DiaVencimento,
             ContratoAssinado = p.ContratoAssinado, ContratoData = p.ContratoData, Observacoes = p.Observacoes,
         };

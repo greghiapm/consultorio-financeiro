@@ -58,19 +58,9 @@ public static partial class Formatos
     {
         Modalidade.Particular => "Particular",
         Modalidade.AvaliacaoNeuropsicologica => "Avaliação neuropsicológica",
-        Modalidade.Cabefi => "CABEFI",
-        Modalidade.Hospitalar => "Hospitalar",
+        Modalidade.Convenio => "Convênio",
         Modalidade.Social => "Atendimento social",
         _ => modalidade.ToString(),
-    };
-
-    public static string Nome(TipoDeAtendimento tipo) => tipo switch
-    {
-        TipoDeAtendimento.Inicial => "Atendimento inicial",
-        TipoDeAtendimento.Regular => "Atendimento regular",
-        TipoDeAtendimento.GuiaSimples => "Guia simples",
-        TipoDeAtendimento.GuiaDupla => "Guia dupla",
-        _ => tipo.ToString(),
     };
 
     public static string Nome(SituacaoDaSessao situacao) => situacao switch
@@ -117,7 +107,11 @@ public static partial class Formatos
         _ => $"Parcela {c.Parcela} de {c.Parcelas}",
     };
 
-    public static string Pagador(RecebimentoResponse r) => r.Convenio is { } convenio ? Nome(convenio) : r.Paciente ?? "";
+    public static string Pagador(RecebimentoResponse r) => r.Convenio ?? r.Paciente ?? "";
+
+    /// <summary>"Convênio" sozinho não diz qual: mostra o nome do convênio.</summary>
+    public static string NomeDaModalidade(Modalidade modalidade, string? convenio) =>
+        modalidade == Contratos.Modalidade.Convenio && convenio is not null ? convenio : Nome(modalidade);
 
     public static string Cobrancas(int quantas) => quantas switch
     {
@@ -128,7 +122,7 @@ public static partial class Formatos
 
     /// <summary>Abre o recebimento com a cobrança já marcada. Só números de registro vão no endereço.</summary>
     public static string EnderecoParaReceber(CobrancaResponse c) =>
-        (c.Modalidade.EhConvenio() ? $"recebimentos/novo?convenio={c.Modalidade}" : $"recebimentos/novo?paciente={c.PacienteId}") + $"&cobranca={c.Id}";
+        (c.ConvenioId is { } convenio ? $"recebimentos/novo?convenio={convenio}" : $"recebimentos/novo?paciente={c.PacienteId}") + $"&cobranca={c.Id}";
 
     public static string Nome(Periodicidade periodicidade) => periodicidade switch
     {

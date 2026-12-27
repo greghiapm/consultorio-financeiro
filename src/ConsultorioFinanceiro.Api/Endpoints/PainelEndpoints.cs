@@ -27,29 +27,31 @@ public static class PainelEndpoints
             .. await RecebidoEmCobrancasAsync(db, modalidade, ct),
             .. await RecebidoComoCreditoAsync(db, modalidade, ct),
         ];
-        return TypedResults.Ok(Painel.Montar(hoje, ano, mes, somas, await SaldosAsync(db, modalidade, hoje, ct)));
+        var convenios = (await db.Convenios.OrderBy(c => c.Nome).ThenBy(c => c.Id).Select(c => new { c.Id, c.Nome }).ToListAsync(ct))
+            .ConvertAll(c => (c.Id, c.Nome));
+        return TypedResults.Ok(Painel.Montar(hoje, ano, mes, somas, await SaldosAsync(db, modalidade, hoje, ct), convenios));
     }
 
     private static Task<List<SomaDoMes>> ProduzidoEmSessoesAsync(FinanceiroDbContext db, Modalidade? modalidade, CancellationToken ct) =>
         db.Sessoes.Where(s => modalidade == null || s.Modalidade == modalidade)
-            .GroupBy(s => new { s.Data.Year, s.Data.Month, s.Modalidade })
-            .Select(g => new SomaDoMes(g.Key.Year, g.Key.Month, g.Key.Modalidade,
+            .GroupBy(s => new { s.Data.Year, s.Data.Month, s.Modalidade, s.ConvenioId })
+            .Select(g => new SomaDoMes(g.Key.Year, g.Key.Month, g.Key.Modalidade, g.Key.ConvenioId,
                 g.Count(s => s.Situacao == SituacaoDaSessao.Presenca), g.Sum(s => s.BrutoCentavos), g.Sum(s => s.LiquidoCentavos), 0))
             .ToListAsync(ct);
 
     /// <summary>A sessão de avaliação não tem valor: cada parcela entra na produção do mês em que vence.</summary>
     private static Task<List<SomaDoMes>> ProduzidoEmAvaliacoesAsync(FinanceiroDbContext db, Modalidade? modalidade, CancellationToken ct) =>
         db.Cobrancas.Where(c => c.AvaliacaoId != null && (modalidade == null || c.Modalidade == modalidade))
-            .GroupBy(c => new { c.Competencia.Year, c.Competencia.Month, c.Modalidade })
-            .Select(g => new SomaDoMes(g.Key.Year, g.Key.Month, g.Key.Modalidade,
+            .GroupBy(c => new { c.Competencia.Year, c.Competencia.Month, c.Modalidade, c.ConvenioId })
+            .Select(g => new SomaDoMes(g.Key.Year, g.Key.Month, g.Key.Modalidade, g.Key.ConvenioId,
                 0, g.Sum(c => c.ValorCentavos), g.Sum(c => c.ValorCentavos), 0))
             .ToListAsync(ct);
 
     private static Task<List<SomaDoMes>> RecebidoEmCobrancasAsync(FinanceiroDbContext db, Modalidade? modalidade, CancellationToken ct) =>
         db.Alocacoes.Where(a => modalidade == null || a.Cobranca!.Modalidade == modalidade)
-            .Select(a => new { a.Recebimento!.Data, a.Cobranca!.Modalidade, a.ValorCentavos })
-            .GroupBy(a => new { a.Data.Year, a.Data.Month, a.Modalidade })
-            .Select(g => new SomaDoMes(g.Key.Year, g.Key.Month, g.Key.Modalidade, 0, 0, 0, g.Sum(a => a.ValorCentavos)))
+            .Select(a => new { a.Recebimento!.Data, a.Cobranca!.Modalidade, a.Cobranca.ConvenioId, a.ValorCentavos })
+            .GroupBy(a => new { a.Data.Year, a.Data.Month, a.Modalidade, a.ConvenioId })
+            .Select(g => new SomaDoMes(g.Key.Year, g.Key.Month, g.Key.Modalidade, g.Key.ConvenioId, 0, 0, 0, g.Sum(a => a.ValorCentavos)))
             .ToListAsync(ct);
 
     /// <summary>O que entrou e ainda não quitou nada conta na modalidade de quem pagou.</summary>
@@ -58,12 +60,13 @@ public static class PainelEndpoints
             .Select(r => new
             {
                 r.Data,
-                Modalidade = r.Convenio ?? r.Paciente!.Modalidade,
+                Modalidade = r.ConvenioId != null ? Modalidade.Convenio : r.Paciente!.Modalidade,
+                ConvenioId = r.ConvenioId ?? r.Paciente!.ConvenioId,
                 Credito = r.ValorCentavos - r.Alocacoes.Sum(a => a.ValorCentavos),
             })
             .Where(r => r.Credito > 0 && (modalidade == null || r.Modalidade == modalidade))
-            .GroupBy(r => new { r.Data.Year, r.Data.Month, r.Modalidade })
-            .Select(g => new SomaDoMes(g.Key.Year, g.Key.Month, g.Key.Modalidade, 0, 0, 0, g.Sum(r => r.Credito)))
+            .GroupBy(r => new { r.Data.Year, r.Data.Month, r.Modalidade, r.ConvenioId })
+            .Select(g => new SomaDoMes(g.Key.Year, g.Key.Month, g.Key.Modalidade, g.Key.ConvenioId, 0, 0, 0, g.Sum(r => r.Credito)))
             .ToListAsync(ct);
 
     private static Task<List<SaldoDoMes>> SaldosAsync(FinanceiroDbContext db, Modalidade? modalidade, DateOnly hoje, CancellationToken ct) =>

@@ -36,6 +36,9 @@ public sealed class PacienteRequest : IValidatableObject
     [EnumDataType(typeof(Modalidade), ErrorMessage = "Escolha a modalidade.")]
     public Modalidade? Modalidade { get; set; }
 
+    /// <summary>Só no convênio: qual deles.</summary>
+    public int? ConvenioId { get; set; }
+
     /// <summary>Em centavos. Só no particular e no social: o convênio usa a tabela, e a avaliação é contratada à parte.</summary>
     [Range(0, ValorMaximo, ErrorMessage = "Informe um valor entre R$ 0,00 e R$ 1.000.000,00.")]
     public long? ValorCentavos { get; set; }
@@ -59,11 +62,13 @@ public sealed class PacienteRequest : IValidatableObject
     {
         if (Modalidade is Contratos.Modalidade.Particular or Contratos.Modalidade.Social && ValorCentavos is null)
             yield return new("Informe o valor do atendimento.", [nameof(ValorCentavos)]);
+        if (Modalidade == Contratos.Modalidade.Convenio && ConvenioId is null)
+            yield return new("Escolha o convênio.", [nameof(ConvenioId)]);
     }
 }
 
 public sealed record PacienteResponse(
-    int Id, string Nome, string? Contato, Modalidade Modalidade, long? ValorCentavos,
+    int Id, string Nome, string? Contato, Modalidade Modalidade, int? ConvenioId, string? Convenio, long? ValorCentavos,
     FormaDePagamento? Forma, Periodicidade? Periodicidade, int? DiaVencimento,
     bool ContratoAssinado, DateOnly? ContratoData, string? Observacoes, bool Ativo);
 
@@ -83,7 +88,8 @@ public sealed class BuscarPacientesRequest
     public int Pagina { get; set; } = 1;
 }
 
-public sealed record PacienteResumo(int Id, string Nome, Modalidade Modalidade, long? ValorCentavos, bool ContratoAssinado, bool Ativo);
+public sealed record PacienteResumo(
+    int Id, string Nome, Modalidade Modalidade, int? ConvenioId, string? Convenio, long? ValorCentavos, bool ContratoAssinado, bool Ativo);
 
 public sealed record PaginaResponse<T>(IReadOnlyList<T> Itens, int Total, int Pagina, int TotalDePaginas);
 

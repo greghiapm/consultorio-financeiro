@@ -19,6 +19,7 @@ public sealed class ContasTests : IAsyncLifetime
     private readonly ApiFactory _api = new();
     private HttpClient _ana = null!;
     private HttpClient _bia = null!;
+    private ConveniosDeTeste _conveniosDaAna = null!;
 
     public async Task InitializeAsync()
     {
@@ -28,6 +29,7 @@ public sealed class ContasTests : IAsyncLifetime
         _bia = _api.NovoAparelho();
         (await _bia.EntrarAsync(senha, OutraUsuaria)).EnsureSuccessStatusCode();
         (await _bia.TrocarSenhaAsync(senha, OutraSenha)).EnsureSuccessStatusCode();
+        _conveniosDaAna = await _ana.CadastrarConveniosAsync();
     }
 
     public Task DisposeAsync()
@@ -48,18 +50,19 @@ public sealed class ContasTests : IAsyncLifetime
         return (await resposta.Content.ReadFromJsonAsync<T>())!;
     }
 
-    private static async Task<int> PacienteAsync(HttpClient http, string nome, Modalidade modalidade = Modalidade.Particular) =>
+    private static async Task<int> PacienteAsync(HttpClient http, string nome, int? convenio = null) =>
         (await LerAsync<PacienteResponse>(await http.GravarAsync("/api/pacientes", new PacienteRequest
         {
             Nome = nome,
-            Modalidade = modalidade,
-            ValorCentavos = modalidade == Modalidade.Particular ? 150_00 : null,
+            Modalidade = convenio is null ? Modalidade.Particular : Modalidade.Convenio,
+            ConvenioId = convenio,
+            ValorCentavos = convenio is null ? 150_00 : null,
         }), HttpStatusCode.Created)).Id;
 
-    private static async Task<SessaoResponse> SessaoAsync(HttpClient http, int paciente, TipoDeAtendimento? tipo = null) =>
+    private static async Task<SessaoResponse> SessaoAsync(HttpClient http, int paciente, int? tipo = null) =>
         await LerAsync<SessaoResponse>(await http.GravarAsync("/api/sessoes", new SessaoRequest
         {
-            PacienteId = paciente, Data = Dia, Situacao = SituacaoDaSessao.Presenca, Tipo = tipo,
+            PacienteId = paciente, Data = Dia, Situacao = SituacaoDaSessao.Presenca, TipoId = tipo,
         }), HttpStatusCode.Created);
 
     [Fact]
@@ -108,51 +111,84 @@ public sealed class ContasTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Outra_conta_nao_usa_paciente_nem_cobranca_alheios()
+    public async Task Outra_conta_nao_usa_paciente_convenio_nem_cobranca_alheios()
     {
-        var pacienteDaAna = await PacienteAsync(_ana, "Paciente da Ana", Modalidade.Cabefi);
-        var sessaoDaAna = await SessaoAsync(_ana, pacienteDaAna, TipoDeAtendimento.Regular);
+        var regular = _conveniosDaAna.Tipo(TipoDeTeste.Regular);
+        var pacienteDaAna = await PacienteAsync(_ana, "Paciente da Ana", _conveniosDaAna.Cabefi);
+        var sessaoDaAna = await SessaoAsync(_ana, pacienteDaAna, regular);
+        var conveniosDaBia = await _bia.CadastrarConveniosAsync();
 
         // sessão para o paciente da outra conta
         var sessao = await _bia.GravarAsync("/api/sessoes", new SessaoRequest
         {
-            PacienteId = pacienteDaAna, Data = Dia, Situacao = SituacaoDaSessao.Presenca, Tipo = TipoDeAtendimento.Regular,
+            PacienteId = pacienteDaAna, Data = Dia, Situacao = SituacaoDaSessao.Presenca, TipoId = regular,
         });
         Assert.Equal(HttpStatusCode.BadRequest, sessao.StatusCode);
 
-        // pagamento do convênio da própria conta aplicado na cobrança da outra
-        var pagamento = await _bia.GravarAsync("/api/recebimentos", new RecebimentoRequest
+        // paciente no convênio da outra conta, e sessão com o tipo de atendimento dela
+        var noConvenioAlheio = await _bia.GravarAsync("/api/pacientes", new PacienteRequest
         {
-            Convenio = Modalidade.Cabefi, Data = Dia, ValorCentavos = 49_22,
-            Alocacoes = [new() { CobrancaId = sessaoDaAna.CobrancaId!.Value, ValorCentavos = 49_22 }],
+            Nome = "Paciente da Bia", Modalidade = Modalidade.Convenio, ConvenioId = _conveniosDaAna.Cabefi,
         });
-        Assert.Equal(HttpStatusCode.BadRequest, pagamento.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, noConvenioAlheio.StatusCode);
+        var pacienteDaBia = await PacienteAsync(_bia, "Paciente da Bia", conveniosDaBia.Cabefi);
+        Assert.Equal(HttpStatusCode.BadRequest, (await _bia.GravarAsync("/api/sessoes", new SessaoRequest
+        {
+            PacienteId = pacienteDaBia, Data = Dia, Situacao = SituacaoDaSessao.Presenca, TipoId = regular,
+        })).StatusCode);
+
+        // pagamento do convênio da própria conta aplicado na cobrança da outra, e depósito em nome do convênio dela
+        foreach (var convenio in new[] { conveniosDaBia.Cabefi, _conveniosDaAna.Cabefi })
+        {
+            var pagamento = await _bia.GravarAsync("/api/recebimentos", new RecebimentoRequest
+            {
+                ConvenioId = convenio, Data = Dia, ValorCentavos = 49_22,
+                Alocacoes = [new() { CobrancaId = sessaoDaAna.CobrancaId!.Value, ValorCentavos = 49_22 }],
+            });
+            Assert.Equal(HttpStatusCode.BadRequest, pagamento.StatusCode);
+        }
 
         var cobranca = await LerAsync<CobrancaResponse>(await _ana.GetAsync($"/api/cobrancas/{sessaoDaAna.CobrancaId}"));
         Assert.Equal(0, cobranca.RecebidoCentavos);
     }
 
     [Fact]
-    public async Task Tabela_de_valores_e_vencimento_do_convenio_sao_de_cada_conta()
+    public async Task Convenios_e_valores_sao_de_cada_conta()
     {
-        var valores = await LerAsync<List<TabelaDeValorResponse>>(await _bia.GetAsync("/api/valores"));
-        Assert.Equal(4, valores.Count); // a conta nova começa com a tabela inicial
+        // a conta nova começa sem convênio nenhum
+        Assert.Empty((await _bia.GetFromJsonAsync<List<ConvenioResponse>>("/api/convenios"))!);
+        Assert.Empty((await _bia.GetFromJsonAsync<List<TabelaDeValorResponse>>("/api/valores"))!);
 
-        (await _bia.GravarAsync("/api/valores", new NovoValorRequest
+        // o mesmo nome, com outro valor, na outra conta
+        var daBia = await LerAsync<ConvenioResponse>(await _bia.GravarAsync("/api/convenios", new NovoConvenioRequest
         {
-            Modalidade = Modalidade.Cabefi, Tipo = TipoDeAtendimento.Regular, BrutoCentavos = 60_00, Percentual = 8_00,
-            VigenteDesde = new DateOnly(2030, 1, 1),
-        })).EnsureSuccessStatusCode();
-        (await _bia.EnviarAsync(HttpMethod.Put, "/api/valores/vencimentos/Cabefi", new DiaDeVencimentoRequest { Dia = 20 })).EnsureSuccessStatusCode();
+            Nome = "CABEFI", DiaVencimento = 20,
+            Tipos = [new() { Nome = "Atendimento regular", BrutoCentavos = 60_00, Percentual = 8_00 }],
+        }), HttpStatusCode.Created);
+        Assert.Single((await _bia.GetFromJsonAsync<List<ConvenioResponse>>("/api/convenios"))!);
 
-        var daAna = await LerAsync<List<TabelaDeValorResponse>>(await _ana.GetAsync("/api/valores"));
-        Assert.Single(daAna.Single(v => v.Tipo == TipoDeAtendimento.Regular).Historico);
-        var vencimentos = await LerAsync<List<VencimentoDoConvenioResponse>>(await _ana.GetAsync("/api/valores/vencimentos"));
-        Assert.All(vencimentos, v => Assert.Null(v.Dia));
+        var regularDaAna = _conveniosDaAna.Tipo(TipoDeTeste.Regular);
+        Assert.Equal(HttpStatusCode.BadRequest, (await _bia.GravarAsync("/api/valores", new NovoValorRequest
+        {
+            TipoId = regularDaAna, BrutoCentavos = 1_00, Percentual = 0, VigenteDesde = new DateOnly(2030, 1, 1),
+        })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _bia.EnviarAsync(HttpMethod.Put, $"/api/convenios/{_conveniosDaAna.Cabefi}",
+            new ConvenioRequest { Nome = "Trocado" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _bia.EnviarAsync(HttpMethod.Put, $"/api/convenios/tipos/{regularDaAna}",
+            new TipoRequest { Nome = "Trocado" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _bia.GravarAsync($"/api/convenios/{_conveniosDaAna.Cabefi}/tipos",
+            new NovoTipoRequest { Nome = "Novo", BrutoCentavos = 1_00, Percentual = 0 })).StatusCode);
 
-        // a sessão da Ana usa a tabela dela, não o reajuste da outra conta
-        var sessao = await SessaoAsync(_ana, await PacienteAsync(_ana, "Paciente da Ana", Modalidade.Cabefi), TipoDeAtendimento.Regular);
-        Assert.Equal(53_50, sessao.BrutoCentavos);
+        var daAna = (await _ana.GetFromJsonAsync<List<ConvenioResponse>>("/api/convenios"))!;
+        Assert.Equal(["CABEFI", "Hospitalar"], daAna.Select(c => c.Nome));
+        Assert.All(daAna, c => Assert.Null(c.DiaVencimento));
+        Assert.DoesNotContain(daAna, c => c.Id == daBia.Id);
+
+        // a sessão de cada uma usa a própria tabela
+        var sessaoDaAna = await SessaoAsync(_ana, await PacienteAsync(_ana, "Paciente da Ana", _conveniosDaAna.Cabefi), regularDaAna);
+        Assert.Equal(53_50, sessaoDaAna.BrutoCentavos);
+        var sessaoDaBia = await SessaoAsync(_bia, await PacienteAsync(_bia, "Paciente da Bia", daBia.Id), daBia.Tipos[0].Id);
+        Assert.Equal(60_00, sessaoDaBia.BrutoCentavos);
     }
 
     [Fact]

@@ -24,15 +24,18 @@
 
 @if (nome is null)
 {
-    <section class="cartao">
-        <h2>Depósito de convênio</h2>
-        <div class="acoes">
-            @foreach (var m in Enum.GetValues<Modalidade>().Where(m => m.EhConvenio()))
-            {
-                <button type="button" class="btn btn-sec" disabled="@Ocupado" @onclick="() => AbrirAsync(null, m)">@Formatos.Nome(m)</button>
-            }
-        </div>
-    </section>
+    @if (convenios.Count > 0)
+    {
+        <section class="cartao">
+            <h2>Depósito de convênio</h2>
+            <div class="acoes">
+                @foreach (var c in convenios)
+                {
+                    <button type="button" class="btn btn-sec" @key="c.Id" disabled="@Ocupado" @onclick="() => AbrirAsync(null, c.Id)">@c.Nome</button>
+                }
+            </div>
+        </section>
+    }
     <BuscaDePaciente Rotulo="Ou qual paciente pagou?" Escolhido="p => AbrirAsync(p.Id, null)" />
 }
 else
@@ -167,7 +170,7 @@ else
     /// <summary>Chegando pelo botão Receber de uma cobrança, ela já vem marcada.</summary>
     [SupplyParameterFromQuery] public int? Cobranca { get; set; }
     [SupplyParameterFromQuery] public int? Paciente { get; set; }
-    [SupplyParameterFromQuery] public string? Convenio { get; set; }
+    [SupplyParameterFromQuery] public int? Convenio { get; set; }
 
     private sealed class Linha(CobrancaResponse cobranca)
     {
@@ -179,7 +182,8 @@ else
     private RecebimentoRequest campos = new();
     private RecebimentoResponse? registrado;
     private List<Linha> linhas = [];
-    private Modalidade? convenio;
+    private int? convenio;
+    private List<ConvenioResponse> convenios = [];
     private DateOnly? mes, ultimaData;
     private long credito;
     private int total;
@@ -192,21 +196,25 @@ else
     private long Disponivel => usarCredito ? credito : campos.ValorCentavos ?? 0;
     private long Sobra => Disponivel - Aplicado;
 
-    protected override Task OnInitializedAsync() =>
-        Enum.TryParse<Modalidade>(Convenio, out var m) && m.EhConvenio() ? AbrirAsync(null, m, Cobranca)
-        : Paciente is { } id ? AbrirAsync(id, null, Cobranca)
-        : Task.CompletedTask;
+    protected override async Task OnInitializedAsync()
+    {
+        await ExecutarAsync(async () => convenios = await Api.LerAsync<List<ConvenioResponse>>("api/convenios"));
+        if (Convenio is { } c)
+            await AbrirAsync(null, c, Cobranca);
+        else if (Paciente is { } id)
+            await AbrirAsync(id, null, Cobranca);
+    }
 
-    private Task AbrirAsync(int? pacienteId, Modalidade? doConvenio, int? marcada = null) => ExecutarAsync(async () =>
+    private Task AbrirAsync(int? pacienteId, int? doConvenio, int? marcada = null) => ExecutarAsync(async () =>
     {
         var paciente = pacienteId is null ? null : await Api.LerAsync<PacienteResponse>($"api/pacientes/{pacienteId}");
         var abertas = await Api.GravarAsync<CobrancasAbertasResponse>("api/cobrancas/abertas",
-            new PagadorRequest { PacienteId = pacienteId, Convenio = doConvenio });
-        campos = new() { PacienteId = pacienteId, Convenio = doConvenio, Data = ultimaData ?? Calendario.Hoje, Forma = paciente?.Forma };
+            new PagadorRequest { PacienteId = pacienteId, ConvenioId = doConvenio });
+        campos = new() { PacienteId = pacienteId, ConvenioId = doConvenio, Data = ultimaData ?? Calendario.Hoje, Forma = paciente?.Forma };
         linhas = [.. abertas.Cobrancas.Select(c => new Linha(c))];
         (credito, total, convenio, mes) = (abertas.CreditoCentavos, abertas.Total, doConvenio, null);
         (usarCredito, valorDigitado, aviso, registrado) = (false, false, null, null);
-        nome = paciente?.Nome ?? Formatos.Nome(doConvenio!.Value);
+        nome = paciente?.Nome ?? convenios.Find(c => c.Id == doConvenio)?.Nome ?? "Convênio";
         if (linhas.Find(l => l.Cobranca.Id == marcada) is { } linha)
             Marcar(linha, true);
     });
@@ -267,7 +275,7 @@ else
         if (usarCredito)
         {
             await Api.GravarAsync<object?>("api/recebimentos/usar-credito",
-                new UsarCreditoRequest { PacienteId = campos.PacienteId, Convenio = campos.Convenio, Alocacoes = campos.Alocacoes });
+                new UsarCreditoRequest { PacienteId = campos.PacienteId, ConvenioId = campos.ConvenioId, Alocacoes = campos.Alocacoes });
             (registrado, aviso) = (null, $"Crédito aplicado: {nome}, {Formatos.Moeda(Aplicado)}.");
         }
         else

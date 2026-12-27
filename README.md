@@ -72,7 +72,10 @@ porque fora dele o login só funciona por HTTPS.
 
 - Dinheiro em centavos e percentual em centésimos (8% = 800), sempre inteiros. O desconto é calculado e arredondado em um
   só lugar: `CalculoDeValor`, no projeto `Contratos`
-- O valor do convênio vem da tabela, conforme a data. Nas outras modalidades, vem do cadastro do paciente
+- Cada conta cadastra os próprios convênios em **Convênios e valores**: nome, dia em que o convênio costuma pagar e os
+  tipos de atendimento, cada um com o valor inicial. Convênio não é apagado; fora de uso, não recebe paciente novo
+- O valor do convênio vem da tabela do tipo de atendimento, conforme a data. Nas outras modalidades, vem do cadastro do
+  paciente
 - Reajuste cria um valor novo com data de início e nunca edita o anterior. Só o mais recente pode ser desfeito
 - A sessão guarda uma cópia do valor e do percentual do dia: reajuste ou mudança no cadastro não altera o que já foi
   registrado. Mudar a data ou o tipo de uma sessão de convênio busca o valor da nova data
@@ -94,6 +97,8 @@ Em **Conta > Importar ou exportar**. Só arquivos .xlsx, de até 5 MB e 20.000 l
 
 - **Importar** pacientes e depois sessões, com escolha da aba, da linha dos títulos e das colunas. O sistema sugere as
   colunas pelos títulos (`CamposDaImportacao`)
+- O convênio é reconhecido pelo nome cadastrado na conta ("CABEFI inicial" é o CABEFI, tipo "Atendimento inicial"), então
+  os convênios são cadastrados antes da importação. Na exportação, a coluna Modalidade traz o nome do convênio
 - A prévia confere cada linha com as mesmas regras das telas e mostra o que é novo, repetido ou tem erro, com o número da
   linha. A gravação confere tudo de novo e acontece em uma transação: com um erro que seja, nada entra
 - **Repetido** é o paciente de mesmo nome, sem contar acentos e maiúsculas, ou a sessão do mesmo paciente no mesmo dia. O
@@ -136,13 +141,12 @@ quem administra a hospedagem (o cadastro pelo próprio site fica para a próxima
 docker exec NOME_DO_CONTEINER dotnet ConsultorioFinanceiro.Api.dll criar-conta nome.do.usuario
 ```
 
-O comando mostra uma senha provisória, trocada na primeira entrada. A conta nova começa com a tabela de valores inicial
-e sem pacientes.
+O comando mostra uma senha provisória, trocada na primeira entrada. A conta nova começa sem pacientes e sem convênios.
 
 Como a separação funciona:
 
-- Pacientes, sessões, cobranças, avaliações, recebimentos, alocações, tabela de valores e vencimentos dos convênios
-  levam a conta (`UsuariaId`). Toda consulta do EF Core passa por um filtro com a conta de quem entrou; sem conta,
+- Pacientes, sessões, cobranças, avaliações, recebimentos, alocações, convênios, tipos de atendimento e tabela de
+  valores levam a conta (`UsuariaId`). Toda consulta do EF Core passa por um filtro com a conta de quem entrou; sem conta,
   nenhum registro aparece. Registro de outra conta responde 404, como um que não existe
 - O registro novo recebe a conta de quem entrou. Gravar em outra conta, ou trocar a conta de um registro, é recusado
 - No banco, cada ligação (sessão → paciente, cobrança → sessão, alocação → cobrança e recebimento...) é uma chave

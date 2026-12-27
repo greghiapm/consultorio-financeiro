@@ -16,7 +16,13 @@ public sealed class PainelTests(ITestOutputHelper saida) : IAsyncLifetime
     private readonly ApiFactory _api = new();
     private HttpClient _http = null!;
 
-    public async Task InitializeAsync() => _http = await _api.NovoAparelho().DentroAsync();
+    private ConveniosDeTeste _convenios = null!;
+
+    public async Task InitializeAsync()
+    {
+        _http = await _api.NovoAparelho().DentroAsync();
+        _convenios = await _http.CadastrarConveniosAsync();
+    }
 
     public Task DisposeAsync()
     {
@@ -35,18 +41,25 @@ public sealed class PainelTests(ITestOutputHelper saida) : IAsyncLifetime
         await db.SaveChangesAsync();
     }
 
-    private static Paciente NovoPaciente(Modalidade modalidade) => new() { Nome = "Paciente Fictício", NomeBusca = "paciente ficticio", Modalidade = modalidade };
-
-    private static Sessao NovaSessao(Paciente paciente, DateOnly data, long valor, long percentual = 0,
-        SituacaoDaSessao situacao = SituacaoDaSessao.Presenca, TipoDeAtendimento? tipo = null)
+    private Paciente NovoPaciente(ModalidadeDeTeste modalidade) => new()
     {
-        var sessao = new Sessao { Paciente = paciente, Modalidade = paciente.Modalidade, Data = data, Tipo = tipo };
+        Nome = "Paciente Fictício", NomeBusca = "paciente ficticio", Modalidade = modalidade.Real(), ConvenioId = _convenios.ConvenioDe(modalidade),
+    };
+
+    private Sessao NovaSessao(Paciente paciente, DateOnly data, long valor, long percentual = 0,
+        SituacaoDaSessao situacao = SituacaoDaSessao.Presenca, TipoDeTeste? tipo = null)
+    {
+        var sessao = new Sessao
+        {
+            Paciente = paciente, Modalidade = paciente.Modalidade, ConvenioId = paciente.ConvenioId, Data = data, TipoId = _convenios.TipoId(tipo),
+        };
         sessao.Definir(situacao, valor, percentual);
         if (sessao.LiquidoCentavos > 0)
             sessao.Cobranca = new()
             {
                 Paciente = paciente,
                 Modalidade = paciente.Modalidade,
+                ConvenioId = paciente.ConvenioId,
                 ValorCentavos = sessao.LiquidoCentavos,
                 Competencia = RegrasDeCobranca.Competencia(data),
                 Vencimento = RegrasDeCobranca.Vencimento(data, null, null),
@@ -54,9 +67,12 @@ public sealed class PainelTests(ITestOutputHelper saida) : IAsyncLifetime
         return sessao;
     }
 
-    private static Recebimento Pagamento(DateOnly data, long valor, Paciente? paciente, Modalidade? convenio, params (Cobranca, long)[] partes)
+    private Recebimento Pagamento(DateOnly data, long valor, Paciente? paciente, ModalidadeDeTeste? convenio, params (Cobranca, long)[] partes)
     {
-        var recebimento = new Recebimento { Data = data, ValorCentavos = valor, Paciente = paciente, Convenio = convenio };
+        var recebimento = new Recebimento
+        {
+            Data = data, ValorCentavos = valor, Paciente = paciente, ConvenioId = convenio is { } c ? _convenios.ConvenioDe(c) : null,
+        };
         recebimento.Alocacoes.AddRange(partes.Select(p => new Alocacao { Cobranca = p.Item1, ValorCentavos = p.Item2 }));
         return recebimento;
     }
@@ -74,17 +90,17 @@ public sealed class PainelTests(ITestOutputHelper saida) : IAsyncLifetime
     /// <summary>Sessões, faltas, uma avaliação, um depósito parcial do CABEFI e um pagamento antecipado.</summary>
     private Task CenarioAsync() => GravarAsync(db =>
     {
-        var particular = NovoPaciente(Modalidade.Particular);
-        var cabefi = NovoPaciente(Modalidade.Cabefi);
-        var avaliacao = NovoPaciente(Modalidade.AvaliacaoNeuropsicologica);
+        var particular = NovoPaciente(ModalidadeDeTeste.Particular);
+        var cabefi = NovoPaciente(ModalidadeDeTeste.Cabefi);
+        var avaliacao = NovoPaciente(ModalidadeDeTeste.AvaliacaoNeuropsicologica);
 
         var novembro = NovaSessao(particular, new(2039, 11, 10), 200_00); // venceu em 31/12
         var dezembro = NovaSessao(particular, new(2039, 12, 10), 200_00); // vence em 31/01
-        var convenio = NovaSessao(cabefi, new(2039, 12, 20), 53_50, 8_00, tipo: TipoDeAtendimento.Regular);
+        var convenio = NovaSessao(cabefi, new(2039, 12, 20), 53_50, 8_00, tipo: TipoDeTeste.Regular);
         db.AddRange(novembro, dezembro, convenio,
             NovaSessao(particular, new(2039, 12, 11), 200_00, situacao: SituacaoDaSessao.FaltaCobrada),
             NovaSessao(particular, new(2039, 12, 12), 200_00, situacao: SituacaoDaSessao.FaltaAbonada),
-            NovaSessao(cabefi, new(2039, 12, 21), 53_50, 8_00, SituacaoDaSessao.FaltaCobrada, TipoDeAtendimento.Regular),
+            NovaSessao(cabefi, new(2039, 12, 21), 53_50, 8_00, SituacaoDaSessao.FaltaCobrada, TipoDeTeste.Regular),
             NovaSessao(avaliacao, new(2039, 12, 5), 0));
 
         var contrato = new Avaliacao { Paciente = avaliacao, ValorCentavos = 1500_00 };
@@ -94,7 +110,7 @@ public sealed class PainelTests(ITestOutputHelper saida) : IAsyncLifetime
         db.AddRange(
             Pagamento(new(2039, 12, 5), 500_00, avaliacao, null, (contrato.Parcelas[0], 500_00)),
             Pagamento(new(2040, 1, 5), 250_00, particular, null, (dezembro.Cobranca!, 200_00)), // sobram 50 de crédito
-            Pagamento(new(2040, 1, 6), 30_00, null, Modalidade.Cabefi, (convenio.Cobranca!, 30_00)));
+            Pagamento(new(2040, 1, 6), 30_00, null, ModalidadeDeTeste.Cabefi, (convenio.Cobranca!, 30_00)));
     });
 
     [Fact]
@@ -130,7 +146,9 @@ public sealed class PainelTests(ITestOutputHelper saida) : IAsyncLifetime
 
         var ano = await PainelAsync("ano=2039");
         Assert.Equal(new(4, 1153_50, 1149_22, 500_00), ano.Periodo);
-        Assert.Equal(new(1, 53_50, 49_22, 0), ano.Modalidades.Single(m => m.Modalidade == Modalidade.Cabefi).Totais);
+        Assert.Equal(new(1, 53_50, 49_22, 0), ano.Modalidades.Single(m => m.Modalidade == Modalidade.Convenio).Totais);
+        Assert.Equal(new(1, 53_50, 49_22, 0), ano.Convenios.Single(c => c.ConvenioId == _convenios.Cabefi).Totais);
+        Assert.Equal(new(0, 0, 0, 0), ano.Convenios.Single(c => c.ConvenioId == _convenios.Hospitalar).Totais);
         Assert.Equal(new(2, 600_00, 600_00, 0), ano.Modalidades.Single(m => m.Modalidade == Modalidade.Particular).Totais);
         Assert.Equal(ano.Periodo, Somar(ano.Modalidades.Select(m => m.Totais)));
         Assert.Equal(12, ano.Meses.Count);
@@ -144,7 +162,7 @@ public sealed class PainelTests(ITestOutputHelper saida) : IAsyncLifetime
             filtrados.Add((await PainelAsync($"ano=2040&modalidade={modalidade}")).Periodo);
         Assert.Equal((await PainelAsync("ano=2040")).Periodo, Somar(filtrados));
         Assert.Equal(250_00, filtrados[(int)Modalidade.Particular].RecebidoCentavos);
-        Assert.Equal(19_22, (await PainelAsync("ano=2040&modalidade=Cabefi")).AReceber.PendenteCentavos);
+        Assert.Equal(19_22, (await PainelAsync("ano=2040&modalidade=Convenio")).AReceber.PendenteCentavos);
     }
 
     private static TotaisDoPeriodo Somar(IEnumerable<TotaisDoPeriodo> totais) => totais.Aggregate((a, b) =>
@@ -175,18 +193,18 @@ public sealed class PainelTests(ITestOutputHelper saida) : IAsyncLifetime
         await GravarAsync(db =>
         {
             db.ChangeTracker.AutoDetectChangesEnabled = false;
-            var pacientes = Enumerable.Range(0, 60).Select(i => NovoPaciente(i % 3 == 0 ? Modalidade.Cabefi : Modalidade.Particular)).ToList();
+            var pacientes = Enumerable.Range(0, 60).Select(i => NovoPaciente(i % 3 == 0 ? ModalidadeDeTeste.Cabefi : ModalidadeDeTeste.Particular)).ToList();
             db.AddRange(pacientes);
             for (var i = 0; i < 5 * porAno; i++)
             {
                 var paciente = pacientes[i % 60];
-                var ehCabefi = paciente.Modalidade == Modalidade.Cabefi;
+                var ehCabefi = paciente.Modalidade == Modalidade.Convenio;
                 var sessao = NovaSessao(paciente, new DateOnly(2035, 1, 1).AddYears(i / porAno).AddDays(i % porAno * 364 / porAno),
-                    ehCabefi ? 53_50 : 200_00, ehCabefi ? 8_00 : 0, tipo: ehCabefi ? TipoDeAtendimento.Regular : null);
+                    ehCabefi ? 53_50 : 200_00, ehCabefi ? 8_00 : 0, tipo: ehCabefi ? TipoDeTeste.Regular : null);
                 db.Add(sessao);
                 if (sessao.Data.Year < 2039)
                     db.Add(Pagamento(sessao.Cobranca!.Vencimento, sessao.LiquidoCentavos, ehCabefi ? null : paciente,
-                        ehCabefi ? Modalidade.Cabefi : null, (sessao.Cobranca, sessao.LiquidoCentavos)));
+                        ehCabefi ? ModalidadeDeTeste.Cabefi : null, (sessao.Cobranca, sessao.LiquidoCentavos)));
             }
         });
 

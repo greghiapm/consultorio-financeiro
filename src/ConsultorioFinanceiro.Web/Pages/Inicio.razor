@@ -103,6 +103,13 @@ else
                                     <rect class="valor-da-barra" width="@ParteDoMaior(m)" height="12" rx="4" />
                                 </svg>
                                 <small>@Atendimentos(m.Totais.Atendimentos)@(m.Modalidade.EhConvenio() ? $", líquido de {Formatos.Moeda(m.Totais.LiquidoCentavos)}" : null)</small>
+                                @if (m.Modalidade.EhConvenio() && painel.Convenios.Count(c => c.Totais.BrutoCentavos > 0) > 1)
+                                {
+                                    <small>
+                                        @string.Join(" · ", painel.Convenios.Where(c => c.Totais.BrutoCentavos > 0)
+                                            .Select(c => $"{c.Convenio}: {Formatos.Moeda(c.Totais.BrutoCentavos)}"))
+                                    </small>
+                                }
                             </li>
                         }
                     </ul>

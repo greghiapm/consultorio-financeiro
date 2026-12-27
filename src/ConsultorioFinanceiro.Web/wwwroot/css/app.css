@@ -100,9 +100,7 @@ h1:focus { outline: none; }
 .etiqueta::before { content: ""; width: 0.6rem; height: 0.6rem; border-radius: 50%; background: var(--ponto); flex: none; }
 .cor-particular { --fundo: #ede9fe; --letra: #5b21b6; --ponto: #7c3aed; }
 .cor-avaliacao { --fundo: #dbeafe; --letra: #1e40af; --ponto: #2563eb; }
-.cor-cabefi { --fundo: #ffedd5; --letra: #9a3412; --ponto: #ea580c; }
-.cor-inicial { --fundo: #e5e7eb; --letra: #374151; --ponto: #6b7280; }
-.cor-hospitalar { --fundo: #bbf7d0; --letra: #14532d; --ponto: #16a34a; }
+.cor-convenio { --fundo: #ffedd5; --letra: #9a3412; --ponto: #ea580c; }
 .cor-social { --fundo: #fef08a; --letra: #713f12; --ponto: #ca8a04; }
 
 /* ---------- sessões ---------- */

@@ -83,7 +83,7 @@ else
                     <span class="nowrap">Vence @Formatos.Data(c.Vencimento)</span>
                     <a href="recebimentos/cobranca/@c.Id">@c.Paciente</a>
                     <span class="linha">
-                        <Etiqueta Modalidade="c.Modalidade" />
+                        <Etiqueta Modalidade="c.Modalidade" Convenio="@c.Convenio" />
                         <Estado Situacao="c.Situacao" />
                         <span>@Formatos.Origem(c)</span>
                     </span>

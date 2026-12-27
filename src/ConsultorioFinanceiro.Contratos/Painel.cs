@@ -10,6 +10,9 @@ public sealed record LinhaDoHistorico(DateOnly Inicio, TotaisDoPeriodo Totais);
 
 public sealed record FaturamentoDaModalidade(Modalidade Modalidade, TotaisDoPeriodo Totais);
 
+/// <summary>A parte de cada convênio dentro da modalidade Convênio.</summary>
+public sealed record FaturamentoDoConvenio(int ConvenioId, string Convenio, TotaisDoPeriodo Totais);
+
 public sealed record PrevisaoDoMes(DateOnly Mes, long ValorCentavos);
 
 /// <summary>Quanto falta receber, visto de hoje. Não depende do período escolhido.</summary>
@@ -21,5 +24,6 @@ public sealed record AReceber(long PendenteCentavos, long EmAtrasoCentavos, IRea
 /// <param name="Meses">Os doze meses do ano escolhido.</param>
 /// <param name="Anos">Todos os anos entre o primeiro e o último com registro.</param>
 public sealed record PainelResponse(
-    TotaisDoPeriodo Periodo, IReadOnlyList<FaturamentoDaModalidade> Modalidades, AReceber AReceber,
+    TotaisDoPeriodo Periodo, IReadOnlyList<FaturamentoDaModalidade> Modalidades, IReadOnlyList<FaturamentoDoConvenio> Convenios,
+    AReceber AReceber,
     IReadOnlyList<LinhaDoHistorico> Meses, IReadOnlyList<LinhaDoHistorico> Anos);

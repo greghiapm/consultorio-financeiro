@@ -19,7 +19,13 @@ public sealed class PlanilhasTests : IAsyncLifetime
     private readonly ApiFactory _api = new();
     private HttpClient _http = null!;
 
-    public async Task InitializeAsync() => _http = await _api.NovoAparelho().DentroAsync();
+    private ConveniosDeTeste _convenios = null!;
+
+    public async Task InitializeAsync()
+    {
+        _http = await _api.NovoAparelho().DentroAsync();
+        _convenios = await _http.CadastrarConveniosAsync();
+    }
 
     public Task DisposeAsync()
     {
@@ -239,7 +245,7 @@ public sealed class PlanilhasTests : IAsyncLifetime
         Assert.Equal(new DateOnly(2040, 1, 10), sessoes[4].Cobranca!.Vencimento); // dia 10, combinado no cadastro
 
         var deposito = await NoBancoAsync(db => db.Recebimentos.AsNoTracking().SingleAsync());
-        Assert.Equal((138_44, Modalidade.Cabefi, FormaDePagamento.Transferencia), (deposito.ValorCentavos, deposito.Convenio, deposito.Forma));
+        Assert.Equal((138_44, (int?)_convenios.Cabefi, FormaDePagamento.Transferencia), (deposito.ValorCentavos, deposito.ConvenioId, deposito.Forma));
 
         var painel = await _http.GetFromJsonAsync<PainelResponse>("/api/painel?ano=2039&mes=12");
         Assert.Equal(new TotaisDoPeriodo(2, 200_00, 200_00, 138_44), painel!.Periodo);
@@ -291,6 +297,7 @@ public sealed class PlanilhasTests : IAsyncLifetime
 
         using var outra = new ApiFactory();
         var http = await outra.NovoAparelho().DentroAsync();
+        await http.CadastrarConveniosAsync(); // os convênios são reconhecidos pelo nome, então vêm antes
         Assert.Equal(4, (await ImportarAsync(http, TipoDeImportacao.Pacientes, arquivo, "Pacientes")).Registros);
         Assert.Equal(4, (await ImportarAsync(http, TipoDeImportacao.Sessoes, arquivo, "Sessões")).Registros);
 

@@ -2,15 +2,10 @@ using System.ComponentModel.DataAnnotations;
 
 namespace ConsultorioFinanceiro.Contratos;
 
-public sealed class NovoValorRequest : IValidatableObject
+public sealed class NovoValorRequest
 {
-    [Required(ErrorMessage = "Escolha o convênio.")]
-    [EnumDataType(typeof(Modalidade))]
-    public Modalidade? Modalidade { get; set; }
-
     [Required(ErrorMessage = "Escolha o tipo de atendimento.")]
-    [EnumDataType(typeof(TipoDeAtendimento))]
-    public TipoDeAtendimento? Tipo { get; set; }
+    public int? TipoId { get; set; }
 
     /// <summary>Em centavos.</summary>
     [Required(ErrorMessage = "Informe o valor bruto.")]
@@ -24,16 +19,11 @@ public sealed class NovoValorRequest : IValidatableObject
 
     [Required(ErrorMessage = "Informe a data de início.")]
     public DateOnly? VigenteDesde { get; set; }
-
-    public IEnumerable<ValidationResult> Validate(ValidationContext contexto)
-    {
-        if (!RegrasDeModalidade.TiposDe(Modalidade!.Value).Contains(Tipo!.Value))
-            yield return new("Este tipo de atendimento não existe neste convênio.", [nameof(Tipo)]);
-    }
 }
 
 public sealed record ValorResponse(int Id, long BrutoCentavos, long Percentual, long DescontoCentavos, long LiquidoCentavos, DateOnly VigenteDesde);
 
 /// <param name="VigenteId">O valor que vale hoje.</param>
 /// <param name="Historico">Do mais novo para o mais antigo, incluindo reajustes com início no futuro.</param>
-public sealed record TabelaDeValorResponse(Modalidade Modalidade, TipoDeAtendimento Tipo, int VigenteId, IReadOnlyList<ValorResponse> Historico);
+public sealed record TabelaDeValorResponse(
+    int ConvenioId, string Convenio, int TipoId, string Tipo, int VigenteId, IReadOnlyList<ValorResponse> Historico);

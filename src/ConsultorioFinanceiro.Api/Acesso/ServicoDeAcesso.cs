@@ -128,8 +128,8 @@ public sealed class ServicoDeAcesso(
     }
 
     /// <summary>
-    /// Cria a conta de outra psicóloga, com senha provisória (troca obrigatória na primeira entrada) e a tabela de
-    /// valores inicial. A conta nova não vê nada das outras.
+    /// Cria a conta de outra psicóloga, com senha provisória (troca obrigatória na primeira entrada). A conta nova
+    /// começa sem pacientes nem convênios e não vê nada das outras.
     /// </summary>
     /// <returns>A senha provisória, ou null se o usuário já existir ou for inválido.</returns>
     public async Task<string?> CriarContaAsync(string usuario, CancellationToken ct = default)
@@ -148,12 +148,8 @@ public sealed class ServicoDeAcesso(
     {
         var usuaria = new Usuaria { Usuario = usuario, SenhaHash = "", Selo = "", CriadaEmUtc = Agora };
         DefinirSenha(usuaria, senha, provisoria: true);
-        await using var transacao = await db.Database.BeginTransactionAsync(ct);
         db.Usuarias.Add(usuaria);
         await db.SaveChangesAsync(ct);
-        db.Regras.AddRange(ValoresIniciais.Para(usuaria.Id));
-        await db.SaveChangesAsync(ct);
-        await transacao.CommitAsync(ct);
         return usuaria;
     }
 

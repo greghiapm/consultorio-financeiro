@@ -17,7 +17,13 @@ public sealed class RecebimentosTests : IAsyncLifetime
     private readonly ApiFactory _api = new();
     private HttpClient _http = null!;
 
-    public async Task InitializeAsync() => _http = await _api.NovoAparelho().DentroAsync();
+    private ConveniosDeTeste _convenios = null!;
+
+    public async Task InitializeAsync()
+    {
+        _http = await _api.NovoAparelho().DentroAsync();
+        _convenios = await _http.CadastrarConveniosAsync();
+    }
 
     public Task DisposeAsync()
     {
@@ -37,22 +43,23 @@ public sealed class RecebimentosTests : IAsyncLifetime
         (await _http.EntrarAsync(ApiFactory.SenhaDefinitiva)).EnsureSuccessStatusCode(); // o acesso anterior venceu
     }
 
-    private async Task<int> PacienteAsync(Modalidade modalidade, long? valor = null, Periodicidade? periodicidade = null, int? dia = null) =>
+    private async Task<int> PacienteAsync(ModalidadeDeTeste modalidade, long? valor = null, Periodicidade? periodicidade = null, int? dia = null) =>
         (await LerAsync<PacienteResponse>(await _http.GravarAsync("/api/pacientes", new PacienteRequest
         {
             Nome = "Paciente Fictício",
-            Modalidade = modalidade,
+            Modalidade = modalidade.Real(),
+            ConvenioId = _convenios.ConvenioDe(modalidade),
             ValorCentavos = valor,
             Periodicidade = periodicidade,
             DiaVencimento = dia,
         }), HttpStatusCode.Created)).Id;
 
-    private static SessaoRequest Sessao(int paciente, DateOnly data, SituacaoDaSessao situacao = SituacaoDaSessao.Presenca,
-        TipoDeAtendimento? tipo = null, long? valor = null) =>
-        new() { PacienteId = paciente, Data = data, Situacao = situacao, Tipo = tipo, ValorCentavos = valor };
+    private SessaoRequest Sessao(int paciente, DateOnly data, SituacaoDaSessao situacao = SituacaoDaSessao.Presenca,
+        TipoDeTeste? tipo = null, long? valor = null) =>
+        new() { PacienteId = paciente, Data = data, Situacao = situacao, TipoId = _convenios.TipoId(tipo), ValorCentavos = valor };
 
     /// <summary>Registra a sessão e devolve a cobrança que nasceu dela.</summary>
-    private async Task<CobrancaResponse> CobrancaAsync(int paciente, DateOnly data, TipoDeAtendimento? tipo = null)
+    private async Task<CobrancaResponse> CobrancaAsync(int paciente, DateOnly data, TipoDeTeste? tipo = null)
     {
         var sessao = await LerAsync<SessaoResponse>(await _http.GravarAsync("/api/sessoes", Sessao(paciente, data, tipo: tipo)), HttpStatusCode.Created);
         return await VerAsync(sessao.CobrancaId!.Value);
@@ -68,24 +75,26 @@ public sealed class RecebimentosTests : IAsyncLifetime
     private async Task<BuscaDeRecebimentosResponse> RecebidosAsync(DateOnly mes) =>
         await LerAsync<BuscaDeRecebimentosResponse>(await _http.GravarAsync("/api/recebimentos/buscar", new BuscarRecebimentosRequest { Mes = mes }));
 
-    private async Task<CobrancasAbertasResponse> AbertasAsync(int? paciente = null, Modalidade? convenio = null) =>
-        await LerAsync<CobrancasAbertasResponse>(await _http.GravarAsync("/api/cobrancas/abertas", new PagadorRequest { PacienteId = paciente, Convenio = convenio }));
+    private async Task<CobrancasAbertasResponse> AbertasAsync(int? paciente = null, ModalidadeDeTeste? convenio = null) =>
+        await LerAsync<CobrancasAbertasResponse>(await _http.GravarAsync("/api/cobrancas/abertas",
+            new PagadorRequest { PacienteId = paciente, ConvenioId = convenio is { } c ? _convenios.ConvenioDe(c) ?? 999 : null }));
 
     private static List<AlocacaoRequest> Em(params (CobrancaResponse Cobranca, long Valor)[] partes) =>
         [.. partes.Select(p => new AlocacaoRequest { CobrancaId = p.Cobranca.Id, ValorCentavos = p.Valor })];
 
-    private Task<HttpResponseMessage> ReceberAsync(long valor, List<AlocacaoRequest> alocacoes, int? paciente = null, Modalidade? convenio = null, DateOnly? data = null) =>
+    private Task<HttpResponseMessage> ReceberAsync(long valor, List<AlocacaoRequest> alocacoes, int? paciente = null, ModalidadeDeTeste? convenio = null, DateOnly? data = null) =>
         _http.GravarAsync("/api/recebimentos", new RecebimentoRequest
         {
             PacienteId = paciente,
-            Convenio = convenio,
+            // um pagador que não é convênio vira um número que não existe
+            ConvenioId = convenio is { } c ? _convenios.ConvenioDe(c) ?? 999 : null,
             Data = data ?? Hoje,
             ValorCentavos = valor,
             Forma = FormaDePagamento.Pix,
             Alocacoes = alocacoes,
         });
 
-    private async Task<RecebimentoResponse> RecebidoAsync(long valor, List<AlocacaoRequest> alocacoes, int? paciente = null, Modalidade? convenio = null, DateOnly? data = null) =>
+    private async Task<RecebimentoResponse> RecebidoAsync(long valor, List<AlocacaoRequest> alocacoes, int? paciente = null, ModalidadeDeTeste? convenio = null, DateOnly? data = null) =>
         await LerAsync<RecebimentoResponse>(await ReceberAsync(valor, alocacoes, paciente, convenio, data), HttpStatusCode.Created);
 
     private Task<HttpResponseMessage> UsarCreditoAsync(int paciente, List<AlocacaoRequest> alocacoes) =>
@@ -109,8 +118,11 @@ public sealed class RecebimentosTests : IAsyncLifetime
     [InlineData("POST", "/api/avaliacoes")]
     [InlineData("PUT", "/api/avaliacoes/1")]
     [InlineData("DELETE", "/api/avaliacoes/1")]
-    [InlineData("GET", "/api/valores/vencimentos")]
-    [InlineData("PUT", "/api/valores/vencimentos/Cabefi")]
+    [InlineData("GET", "/api/convenios")]
+    [InlineData("POST", "/api/convenios")]
+    [InlineData("PUT", "/api/convenios/1")]
+    [InlineData("POST", "/api/convenios/1/tipos")]
+    [InlineData("PUT", "/api/convenios/tipos/1")]
     public async Task Sem_login_responde_401(string metodo, string rota)
     {
         using var http = _api.NovoAparelho();
@@ -121,7 +133,7 @@ public sealed class RecebimentosTests : IAsyncLifetime
     [Fact]
     public async Task Sessao_de_janeiro_paga_em_fevereiro_fica_em_cada_mes_no_seu_lugar()
     {
-        var paciente = await PacienteAsync(Modalidade.Particular, 200_00);
+        var paciente = await PacienteAsync(ModalidadeDeTeste.Particular, 200_00);
         var cobranca = await CobrancaAsync(paciente, Hoje);
         Assert.Equal((new DateOnly(2040, 1, 1), new DateOnly(2040, 2, 29)), (cobranca.Competencia, cobranca.Vencimento));
 
@@ -139,7 +151,7 @@ public sealed class RecebimentosTests : IAsyncLifetime
     [Fact]
     public async Task Sessao_de_dezembro_e_paga_em_janeiro_do_ano_seguinte()
     {
-        var paciente = await PacienteAsync(Modalidade.Particular, 150_00, dia: 5);
+        var paciente = await PacienteAsync(ModalidadeDeTeste.Particular, 150_00, dia: 5);
         var cobranca = await CobrancaAsync(paciente, new(2039, 12, 20));
         Assert.Equal((new DateOnly(2039, 12, 1), new DateOnly(2040, 1, 5)), (cobranca.Competencia, cobranca.Vencimento));
 
@@ -153,27 +165,27 @@ public sealed class RecebimentosTests : IAsyncLifetime
     [Fact]
     public async Task Um_deposito_do_convenio_quita_varias_sessoes_de_pacientes_diferentes()
     {
-        var a = await CobrancaAsync(await PacienteAsync(Modalidade.Cabefi), new(2039, 12, 5), TipoDeAtendimento.Regular);
-        var b = await CobrancaAsync(await PacienteAsync(Modalidade.Cabefi), new(2039, 12, 6), TipoDeAtendimento.Inicial);
-        await CobrancaAsync(await PacienteAsync(Modalidade.Hospitalar), new(2039, 12, 6), TipoDeAtendimento.GuiaSimples);
+        var a = await CobrancaAsync(await PacienteAsync(ModalidadeDeTeste.Cabefi), new(2039, 12, 5), TipoDeTeste.Regular);
+        var b = await CobrancaAsync(await PacienteAsync(ModalidadeDeTeste.Cabefi), new(2039, 12, 6), TipoDeTeste.Inicial);
+        await CobrancaAsync(await PacienteAsync(ModalidadeDeTeste.Hospitalar), new(2039, 12, 6), TipoDeTeste.GuiaSimples);
 
-        Assert.Equal([a.Id, b.Id], (await AbertasAsync(convenio: Modalidade.Cabefi)).Cobrancas.Select(c => c.Id));
-        var recebimento = await RecebidoAsync(147_66, Em((a, 49_22), (b, 98_44)), convenio: Modalidade.Cabefi);
+        Assert.Equal([a.Id, b.Id], (await AbertasAsync(convenio: ModalidadeDeTeste.Cabefi)).Cobrancas.Select(c => c.Id));
+        var recebimento = await RecebidoAsync(147_66, Em((a, 49_22), (b, 98_44)), convenio: ModalidadeDeTeste.Cabefi);
 
         Assert.Equal((2, 0), (recebimento.Cobrancas, recebimento.CreditoCentavos));
-        Assert.Empty((await AbertasAsync(convenio: Modalidade.Cabefi)).Cobrancas);
-        Assert.Single((await AbertasAsync(convenio: Modalidade.Hospitalar)).Cobrancas);
+        Assert.Empty((await AbertasAsync(convenio: ModalidadeDeTeste.Cabefi)).Cobrancas);
+        Assert.Single((await AbertasAsync(convenio: ModalidadeDeTeste.Hospitalar)).Cobrancas);
     }
 
     [Fact]
     public async Task Convenio_que_paga_menos_deixa_a_diferenca_pendente()
     {
-        var paciente = await PacienteAsync(Modalidade.Cabefi);
-        var paga = await CobrancaAsync(paciente, new(2040, 1, 5), TipoDeAtendimento.Regular);
-        var parcial = await CobrancaAsync(paciente, new(2040, 1, 6), TipoDeAtendimento.Regular);
-        var fora = await CobrancaAsync(paciente, new(2040, 1, 7), TipoDeAtendimento.Regular);
+        var paciente = await PacienteAsync(ModalidadeDeTeste.Cabefi);
+        var paga = await CobrancaAsync(paciente, new(2040, 1, 5), TipoDeTeste.Regular);
+        var parcial = await CobrancaAsync(paciente, new(2040, 1, 6), TipoDeTeste.Regular);
+        var fora = await CobrancaAsync(paciente, new(2040, 1, 7), TipoDeTeste.Regular);
 
-        await RecebidoAsync(79_22, Em((paga, 49_22), (parcial, 30_00)), convenio: Modalidade.Cabefi);
+        await RecebidoAsync(79_22, Em((paga, 49_22), (parcial, 30_00)), convenio: ModalidadeDeTeste.Cabefi);
 
         Assert.Equal(SituacaoDaCobranca.Paga, (await VerAsync(paga.Id)).Situacao);
         Assert.Equal(SituacaoDaCobranca.Pendente, (await VerAsync(fora.Id)).Situacao);
@@ -187,7 +199,7 @@ public sealed class RecebimentosTests : IAsyncLifetime
     [Fact]
     public async Task Pagamento_antecipado_vira_credito_e_depois_e_usado()
     {
-        var paciente = await PacienteAsync(Modalidade.Particular, 200_00);
+        var paciente = await PacienteAsync(ModalidadeDeTeste.Particular, 200_00);
         await RecebidoAsync(150_00, [], paciente, data: new(2040, 1, 2));
         await RecebidoAsync(300_00, [], paciente, data: new(2040, 1, 3));
         Assert.Equal(450_00, (await AbertasAsync(paciente)).CreditoCentavos);
@@ -211,7 +223,7 @@ public sealed class RecebimentosTests : IAsyncLifetime
     [Fact]
     public async Task Avaliacao_com_entrada_e_tres_parcelas_uma_delas_em_atraso()
     {
-        var paciente = await PacienteAsync(Modalidade.AvaliacaoNeuropsicologica);
+        var paciente = await PacienteAsync(ModalidadeDeTeste.AvaliacaoNeuropsicologica);
         Assert.Equal(HttpStatusCode.Created, (await _http.GravarAsync("/api/avaliacoes", Contrato(paciente))).StatusCode);
 
         var avaliacao = await AvaliacaoAsync(paciente);
@@ -242,7 +254,7 @@ public sealed class RecebimentosTests : IAsyncLifetime
     [Fact]
     public async Task Renegociar_a_avaliacao_preserva_o_que_ja_foi_pago()
     {
-        var paciente = await PacienteAsync(Modalidade.AvaliacaoNeuropsicologica);
+        var paciente = await PacienteAsync(ModalidadeDeTeste.AvaliacaoNeuropsicologica);
         await _http.GravarAsync("/api/avaliacoes", Contrato(paciente));
         var antes = await AvaliacaoAsync(paciente);
         var rota = $"/api/avaliacoes/{antes.Id}";
@@ -272,18 +284,18 @@ public sealed class RecebimentosTests : IAsyncLifetime
     [Fact]
     public async Task Avaliacao_invalida_e_recusada()
     {
-        var naoFecha = Contrato(await PacienteAsync(Modalidade.AvaliacaoNeuropsicologica));
+        var naoFecha = Contrato(await PacienteAsync(ModalidadeDeTeste.AvaliacaoNeuropsicologica));
         naoFecha.ValorCentavos = 2000_01;
         Assert.Contains("soma", await (await _http.GravarAsync("/api/avaliacoes", naoFecha)).Content.ReadAsStringAsync());
-        var particular = Contrato(await PacienteAsync(Modalidade.Particular, 100_00));
+        var particular = Contrato(await PacienteAsync(ModalidadeDeTeste.Particular, 100_00));
         Assert.Equal(HttpStatusCode.BadRequest, (await _http.GravarAsync("/api/avaliacoes", particular)).StatusCode);
     }
 
     [Fact]
     public async Task Quem_vence_hoje_nao_esta_em_atraso_e_quem_venceu_ontem_esta()
     {
-        var hoje = await CobrancaAsync(await PacienteAsync(Modalidade.Particular, 100_00, Periodicidade.PorSessao), Hoje);
-        var ontem = await CobrancaAsync(await PacienteAsync(Modalidade.Particular, 100_00, Periodicidade.PorSessao), Hoje.AddDays(-1));
+        var hoje = await CobrancaAsync(await PacienteAsync(ModalidadeDeTeste.Particular, 100_00, Periodicidade.PorSessao), Hoje);
+        var ontem = await CobrancaAsync(await PacienteAsync(ModalidadeDeTeste.Particular, 100_00, Periodicidade.PorSessao), Hoje.AddDays(-1));
 
         Assert.Equal((Hoje, SituacaoDaCobranca.Pendente), (hoje.Vencimento, hoje.Situacao));
         Assert.Equal(SituacaoDaCobranca.EmAtraso, ontem.Situacao);
@@ -293,10 +305,10 @@ public sealed class RecebimentosTests : IAsyncLifetime
     [Fact]
     public async Task Alocacao_nao_passa_do_recebido_nem_do_saldo_nem_troca_de_pagador()
     {
-        var paciente = await PacienteAsync(Modalidade.Particular, 100_00);
+        var paciente = await PacienteAsync(ModalidadeDeTeste.Particular, 100_00);
         var cobranca = await CobrancaAsync(paciente, Hoje);
-        var alheia = await CobrancaAsync(await PacienteAsync(Modalidade.Particular, 100_00), Hoje);
-        var doConvenio = await CobrancaAsync(await PacienteAsync(Modalidade.Cabefi), Hoje, TipoDeAtendimento.Regular);
+        var alheia = await CobrancaAsync(await PacienteAsync(ModalidadeDeTeste.Particular, 100_00), Hoje);
+        var doConvenio = await CobrancaAsync(await PacienteAsync(ModalidadeDeTeste.Cabefi), Hoje, TipoDeTeste.Regular);
 
         HttpResponseMessage[] recusadas =
         [
@@ -304,10 +316,10 @@ public sealed class RecebimentosTests : IAsyncLifetime
             await ReceberAsync(200_00, Em((cobranca, 100_01)), paciente),
             await ReceberAsync(100_00, Em((alheia, 100_00)), paciente),
             await ReceberAsync(49_22, Em((doConvenio, 49_22)), doConvenio.PacienteId), // quem paga é o convênio
-            await ReceberAsync(100_00, Em((cobranca, 100_00)), convenio: Modalidade.Cabefi),
+            await ReceberAsync(100_00, Em((cobranca, 100_00)), convenio: ModalidadeDeTeste.Cabefi),
             await ReceberAsync(100_00, Em((cobranca, 50_00), (cobranca, 50_00)), paciente),
-            await ReceberAsync(100_00, Em((cobranca, 100_00)), paciente, Modalidade.Cabefi),
-            await ReceberAsync(100_00, [], convenio: Modalidade.Particular),
+            await ReceberAsync(100_00, Em((cobranca, 100_00)), paciente, ModalidadeDeTeste.Cabefi),
+            await ReceberAsync(100_00, [], convenio: ModalidadeDeTeste.Particular),
             await ReceberAsync(100_00, []),
             await ReceberAsync(100_00, [], 999),
             await ReceberAsync(0, [], paciente),
@@ -323,7 +335,7 @@ public sealed class RecebimentosTests : IAsyncLifetime
     [Fact]
     public async Task Sessao_com_pagamento_so_muda_depois_de_desfazer()
     {
-        var paciente = await PacienteAsync(Modalidade.Particular, 100_00);
+        var paciente = await PacienteAsync(ModalidadeDeTeste.Particular, 100_00);
         var cobranca = await CobrancaAsync(paciente, Hoje);
         var rota = $"/api/sessoes/{cobranca.SessaoId}";
         var recebimento = await RecebidoAsync(40_00, Em((cobranca, 40_00)), paciente);
@@ -351,7 +363,7 @@ public sealed class RecebimentosTests : IAsyncLifetime
     [Fact]
     public async Task Corrigir_a_sessao_acompanha_na_cobranca_e_respeita_o_vencimento_ajustado()
     {
-        var paciente = await PacienteAsync(Modalidade.Particular, 100_00, Periodicidade.Mensal, 31);
+        var paciente = await PacienteAsync(ModalidadeDeTeste.Particular, 100_00, Periodicidade.Mensal, 31);
         var cobranca = await CobrancaAsync(paciente, Hoje);
         var rota = $"/api/sessoes/{cobranca.SessaoId}";
         async Task<SessaoResponse> Corrigir(SessaoRequest pedido) => await LerAsync<SessaoResponse>(await _http.EnviarAsync(HttpMethod.Put, rota, pedido));
@@ -373,17 +385,17 @@ public sealed class RecebimentosTests : IAsyncLifetime
     [Fact]
     public async Task Dia_de_vencimento_do_convenio_vale_so_para_as_proximas_sessoes()
     {
-        var paciente = await PacienteAsync(Modalidade.Cabefi, dia: 3); // o dia do paciente não vale no convênio
-        var antiga = await CobrancaAsync(paciente, Hoje, TipoDeAtendimento.Regular);
-        await LerAsync<VencimentoDoConvenioResponse>(await _http.EnviarAsync(HttpMethod.Put, "/api/valores/vencimentos/Cabefi", new DiaDeVencimentoRequest { Dia = 15 }));
-        var nova = await CobrancaAsync(paciente, Hoje, TipoDeAtendimento.Regular);
+        var paciente = await PacienteAsync(ModalidadeDeTeste.Cabefi, dia: 3); // o dia do paciente não vale no convênio
+        var antiga = await CobrancaAsync(paciente, Hoje, TipoDeTeste.Regular);
+        await LerAsync<ConvenioResponse>(await _http.EnviarAsync(HttpMethod.Put, $"/api/convenios/{_convenios.Cabefi}",
+            new ConvenioRequest { Nome = "CABEFI", DiaVencimento = 15 }));
+        var nova = await CobrancaAsync(paciente, Hoje, TipoDeTeste.Regular);
 
         Assert.Equal(new(2040, 2, 29), (await VerAsync(antiga.Id)).Vencimento);
         Assert.Equal(new(2040, 2, 15), nova.Vencimento);
-        Assert.Equal([new(Modalidade.Cabefi, 15), new(Modalidade.Hospitalar, null)],
-            (await _http.GetFromJsonAsync<List<VencimentoDoConvenioResponse>>("/api/valores/vencimentos"))!);
+        Assert.Equal([15, null], (await _http.GetFromJsonAsync<List<ConvenioResponse>>("/api/convenios"))!.Select(c => c.DiaVencimento));
         Assert.Equal(HttpStatusCode.NotFound,
-            (await _http.EnviarAsync(HttpMethod.Put, "/api/valores/vencimentos/Social", new DiaDeVencimentoRequest { Dia = 15 })).StatusCode);
+            (await _http.EnviarAsync(HttpMethod.Put, "/api/convenios/999", new ConvenioRequest { Nome = "Outro", DiaVencimento = 15 })).StatusCode);
     }
 
     [Theory]

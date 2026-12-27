@@ -105,6 +105,7 @@ if (app.Environment.IsDevelopment())
 app.MapHealthChecks("/health").AllowAnonymous();
 app.MapAcesso();
 app.MapPacientes();
+app.MapConvenios();
 app.MapValores();
 app.MapSessoes();
 app.MapCobrancas();

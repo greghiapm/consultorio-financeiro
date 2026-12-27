@@ -95,7 +95,7 @@ else
                     <span>@(filtro.Mes is null ? Formatos.Data(s.Data) : Formatos.DiaCurto(s.Data))</span>
                     <NavLink href="@($"sessoes/{s.Id}")">@s.Paciente</NavLink>
                     <span class="linha">
-                        <Etiqueta Modalidade="s.Modalidade" />
+                        <Etiqueta Modalidade="s.Modalidade" Convenio="@s.Convenio" />
                         @if (s.Tipo is { } tipo)
                         {
                             <Etiqueta Modalidade="s.Modalidade" Tipo="tipo" />

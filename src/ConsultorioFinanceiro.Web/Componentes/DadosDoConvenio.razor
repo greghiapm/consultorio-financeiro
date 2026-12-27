@@ -1,0 +1,85 @@
+@inherits TelaComApi
+
+@* nome, dia em que o convênio paga e situação; um tipo de atendimento novo entra com o valor dele *@
+<section class="cartao" aria-label="Dados do convênio @Convenio.Nome">
+    <h3>Dados do convênio</h3>
+    <EditForm Model="campos" OnValidSubmit="SalvarAsync" class="formulario">
+        <DataAnnotationsValidator />
+        <div class="campos">
+            <label class="largo">
+                Nome
+                <InputText @bind-Value="campos.Nome" maxlength="60" />
+                <ValidationMessage For="() => campos.Nome" />
+            </label>
+            <label class="largo">
+                Dia do mês seguinte em que costuma pagar
+                <InputNumber @bind-Value="campos.DiaVencimento" min="1" max="31" inputmode="numeric" placeholder="Último dia" ParsingErrorMessage="O dia de vencimento vai de 1 a 31." />
+                <ValidationMessage For="() => campos.DiaVencimento" />
+            </label>
+            <label class="escolha largo"><InputCheckbox @bind-Value="campos.Ativo" /> Em uso</label>
+        </div>
+        <p class="dica">Vazio vale o último dia. Fora de uso, ele não aparece para pacientes novos. O que já foi registrado não muda.</p>
+        <div class="acoes"><button type="submit" class="btn btn-sec" disabled="@Ocupado">Salvar dados</button></div>
+    </EditForm>
+
+    <EditForm Model="novoTipo" OnValidSubmit="AcrescentarAsync" class="formulario">
+        <DataAnnotationsValidator />
+        <h4>Novo tipo de atendimento</h4>
+        <div class="campos">
+            <label class="largo">
+                Nome
+                <InputText @bind-Value="novoTipo.Nome" maxlength="60" placeholder="Ex.: atendimento regular" />
+                <ValidationMessage For="() => novoTipo.Nome" />
+            </label>
+            <label>
+                Valor bruto
+                <CampoDecimal @bind-Value="novoTipo.BrutoCentavos" />
+                <ValidationMessage For="() => novoTipo.BrutoCentavos" />
+            </label>
+            <label>
+                Desconto (%)
+                <CampoDecimal @bind-Value="novoTipo.Percentual" Percentual />
+                <ValidationMessage For="() => novoTipo.Percentual" />
+            </label>
+        </div>
+        <div class="acoes"><button type="submit" class="btn btn-sec" disabled="@Ocupado">Acrescentar tipo</button></div>
+    </EditForm>
+
+    @if (Erro is not null)
+    {
+        <p class="mensagem-erro" role="alert">@Erro</p>
+    }
+    @if (aviso is not null)
+    {
+        <p class="aviso" role="status">@aviso</p>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public ConvenioResponse Convenio { get; set; } = null!;
+    [Parameter] public EventCallback Mudou { get; set; }
+
+    private readonly ConvenioRequest campos = new();
+    private NovoTipoRequest novoTipo = new() { Percentual = 0 };
+    private string? aviso;
+
+    protected override void OnParametersSet() =>
+        (campos.Nome, campos.DiaVencimento, campos.Ativo) = (Convenio.Nome, Convenio.DiaVencimento, Convenio.Ativo);
+
+    private Task SalvarAsync() => ExecutarAsync(async () =>
+    {
+        aviso = null;
+        await Api.AlterarAsync<ConvenioResponse>($"api/convenios/{Convenio.Id}", campos);
+        aviso = "Dados salvos.";
+        await Mudou.InvokeAsync();
+    });
+
+    private Task AcrescentarAsync() => ExecutarAsync(async () =>
+    {
+        aviso = null;
+        await Api.GravarAsync<ConvenioResponse>($"api/convenios/{Convenio.Id}/tipos", novoTipo);
+        aviso = $"Tipo “{novoTipo.Nome!.Trim()}” acrescentado.";
+        novoTipo = new() { Percentual = 0 };
+        await Mudou.InvokeAsync();
+    });
+}

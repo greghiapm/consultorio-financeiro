@@ -5,9 +5,17 @@
     <DataAnnotationsValidator />
     <section class="cartao">
         <Escolhas T="SituacaoDaSessao" Titulo="Situação" Opcoes="Enum.GetValues<SituacaoDaSessao>()" Nome="Formatos.Nome" @bind-Valor="Campos.Situacao" />
-        @if (Tipos.Count > 0)
+        @if (EhConvenio)
         {
-            <Escolhas T="TipoDeAtendimento" Titulo="Tipo de atendimento" Opcoes="Tipos" Nome="Formatos.Nome" @bind-Valor="Campos.Tipo" />
+            <fieldset class="escolhas">
+                <legend>Tipo de atendimento</legend>
+                <InputRadioGroup TValue="int?" @bind-Value="Campos.TipoId">
+                    @foreach (var tipo in Tipos)
+                    {
+                        <label class="escolha" @key="tipo.TipoId"><InputRadio TValue="int?" Value="@((int?)tipo.TipoId)" /> @tipo.Tipo</label>
+                    }
+                </InputRadioGroup>
+            </fieldset>
         }
         <div class="campos">
             <label>
@@ -15,7 +23,7 @@
                 <InputDate @bind-Value="Campos.Data" max="@Calendario.Hoje.ToString("yyyy-MM-dd")" ParsingErrorMessage="Informe uma data válida." />
                 <ValidationMessage For="() => Campos.Data" />
             </label>
-            @if (Tipos.Count == 0 && TemValor)
+            @if (!EhConvenio && TemValor)
             {
                 <label>
                     Valor
@@ -32,12 +40,12 @@
         else if (Calculado is { } c)
         {
             <dl class="numeros" aria-label="Valor da sessão">
-                @if (Tipos.Count > 0)
+                @if (EhConvenio)
                 {
                     <div><dt>Bruto</dt><dd>@Formatos.Moeda(c.Bruto)</dd></div>
                     <div><dt>Desconto</dt><dd>@Formatos.Moeda(c.Desconto)</dd></div>
                 }
-                <div class="total"><dt>@(Tipos.Count > 0 ? "Líquido" : "A receber")</dt><dd>@Formatos.Moeda(c.Liquido)</dd></div>
+                <div class="total"><dt>@(EhConvenio ? "Líquido" : "A receber")</dt><dd>@Formatos.Moeda(c.Liquido)</dd></div>
             </dl>
             @if (Campos.Situacao is { } situacao && !RegrasDeSessao.GeraValor(Modalidade, situacao))
             {
@@ -59,6 +67,9 @@
     [Parameter, EditorRequired] public SessaoRequest Campos { get; set; } = null!;
     [Parameter, EditorRequired] public Modalidade Modalidade { get; set; }
 
+    /// <summary>Os tipos de atendimento do convênio da sessão, com os valores. Vazio fora de convênio.</summary>
+    [Parameter] public IReadOnlyList<TabelaDeValorResponse> Tipos { get; set; } = [];
+
     /// <summary>Valor da tabela do convênio para o tipo e a data escolhidos. Null se ainda não der para saber.</summary>
     [Parameter, EditorRequired] public Func<ValorCalculado?> ValorDoConvenio { get; set; } = null!;
 
@@ -67,7 +78,7 @@
     [Parameter] public string? Erro { get; set; }
     [Parameter] public RenderFragment? Acoes { get; set; }
 
-    private IReadOnlyList<TipoDeAtendimento> Tipos => RegrasDeModalidade.TiposDe(Modalidade);
+    private bool EhConvenio => Modalidade.EhConvenio();
     private bool TemValor => RegrasDeSessao.TemValorPorSessao(Modalidade);
 
     private ValorCalculado? Calculado
@@ -76,7 +87,7 @@
         {
             if (Campos.Situacao is not { } situacao)
                 return null;
-            if (Tipos.Count == 0)
+            if (!EhConvenio)
                 return Campos.ValorCentavos is { } valor and >= 0 ? RegrasDeSessao.Calcular(Modalidade, situacao, valor, 0) : null;
             return ValorDoConvenio() is { } v ? RegrasDeSessao.Calcular(Modalidade, situacao, v.Bruto, v.Percentual) : null;
         }

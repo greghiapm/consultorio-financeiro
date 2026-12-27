@@ -15,8 +15,13 @@ public sealed class SessoesTests : IAsyncLifetime
 
     private readonly ApiFactory _api = new();
     private HttpClient _http = null!;
+    private ConveniosDeTeste _convenios = null!;
 
-    public async Task InitializeAsync() => _http = await _api.NovoAparelho().DentroAsync();
+    public async Task InitializeAsync()
+    {
+        _http = await _api.NovoAparelho().DentroAsync();
+        _convenios = await _http.CadastrarConveniosAsync();
+    }
 
     public Task DisposeAsync()
     {
@@ -30,15 +35,15 @@ public sealed class SessoesTests : IAsyncLifetime
         return (await resposta.Content.ReadFromJsonAsync<T>())!;
     }
 
-    private static PacienteRequest Cadastro(Modalidade modalidade, long? valor = null, string nome = "Paciente Fictício") =>
-        new() { Nome = nome, Modalidade = modalidade, ValorCentavos = valor };
+    private PacienteRequest Cadastro(ModalidadeDeTeste modalidade, long? valor = null, string nome = "Paciente Fictício") =>
+        _convenios.Cadastro(modalidade, valor, nome);
 
-    private async Task<int> PacienteAsync(Modalidade modalidade, long? valor = null, string nome = "Paciente Fictício") =>
+    private async Task<int> PacienteAsync(ModalidadeDeTeste modalidade, long? valor = null, string nome = "Paciente Fictício") =>
         (await LerAsync<PacienteResponse>(await _http.GravarAsync("/api/pacientes", Cadastro(modalidade, valor, nome)), HttpStatusCode.Created)).Id;
 
-    private static SessaoRequest Pedido(int paciente, SituacaoDaSessao situacao = SituacaoDaSessao.Presenca,
-        TipoDeAtendimento? tipo = null, DateOnly? data = null, long? valor = null) =>
-        new() { PacienteId = paciente, Data = data ?? Hoje, Situacao = situacao, Tipo = tipo, ValorCentavos = valor };
+    private SessaoRequest Pedido(int paciente, SituacaoDaSessao situacao = SituacaoDaSessao.Presenca,
+        TipoDeTeste? tipo = null, DateOnly? data = null, long? valor = null) =>
+        new() { PacienteId = paciente, Data = data ?? Hoje, Situacao = situacao, TipoId = _convenios.TipoId(tipo), ValorCentavos = valor };
 
     private async Task<SessaoResponse> RegistrarAsync(SessaoRequest pedido) =>
         await LerAsync<SessaoResponse>(await _http.GravarAsync(Rota, pedido), HttpStatusCode.Created);
@@ -54,8 +59,7 @@ public sealed class SessoesTests : IAsyncLifetime
 
     private Task<HttpResponseMessage> ReajustarAsync(DateOnly desde) => _http.GravarAsync("/api/valores", new NovoValorRequest
     {
-        Modalidade = Modalidade.Cabefi,
-        Tipo = TipoDeAtendimento.Regular,
+        TipoId = _convenios.Tipo(TipoDeTeste.Regular),
         BrutoCentavos = 60_00,
         Percentual = 8_00,
         VigenteDesde = desde,
@@ -75,11 +79,11 @@ public sealed class SessoesTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData(Modalidade.Cabefi, TipoDeAtendimento.Inicial, 107_00, 8_56, 98_44)]
-    [InlineData(Modalidade.Cabefi, TipoDeAtendimento.Regular, 53_50, 4_28, 49_22)]
-    [InlineData(Modalidade.Hospitalar, TipoDeAtendimento.GuiaSimples, 33_00, 3_30, 29_70)]
-    [InlineData(Modalidade.Hospitalar, TipoDeAtendimento.GuiaDupla, 66_00, 6_60, 59_40)]
-    public async Task Presenca_no_convenio_usa_a_tabela(Modalidade modalidade, TipoDeAtendimento tipo, long bruto, long desconto, long liquido)
+    [InlineData(ModalidadeDeTeste.Cabefi, TipoDeTeste.Inicial, 107_00, 8_56, 98_44)]
+    [InlineData(ModalidadeDeTeste.Cabefi, TipoDeTeste.Regular, 53_50, 4_28, 49_22)]
+    [InlineData(ModalidadeDeTeste.Hospitalar, TipoDeTeste.GuiaSimples, 33_00, 3_30, 29_70)]
+    [InlineData(ModalidadeDeTeste.Hospitalar, TipoDeTeste.GuiaDupla, 66_00, 6_60, 59_40)]
+    public async Task Presenca_no_convenio_usa_a_tabela(ModalidadeDeTeste modalidade, TipoDeTeste tipo, long bruto, long desconto, long liquido)
     {
         // o valor enviado é ignorado: no convênio quem manda é a tabela
         var sessao = await RegistrarAsync(Pedido(await PacienteAsync(modalidade), tipo: tipo, valor: 999_00));
@@ -89,21 +93,21 @@ public sealed class SessoesTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData(Modalidade.Particular, SituacaoDaSessao.Presenca, 150_00, null)]
-    [InlineData(Modalidade.Particular, SituacaoDaSessao.FaltaCobrada, 150_00, null)]
-    [InlineData(Modalidade.Particular, SituacaoDaSessao.FaltaAbonada, 0, null)]
-    [InlineData(Modalidade.Particular, SituacaoDaSessao.Cancelamento, 0, null)]
-    [InlineData(Modalidade.Social, SituacaoDaSessao.Presenca, 150_00, null)]
-    [InlineData(Modalidade.AvaliacaoNeuropsicologica, SituacaoDaSessao.Presenca, 0, null)]
-    [InlineData(Modalidade.Cabefi, SituacaoDaSessao.FaltaCobrada, 0, SituacaoDaGuia.RetidaPorFalta)]
-    [InlineData(Modalidade.Cabefi, SituacaoDaSessao.FaltaAbonada, 0, SituacaoDaGuia.RetidaPorFalta)]
-    [InlineData(Modalidade.Hospitalar, SituacaoDaSessao.Cancelamento, 0, null)]
-    public async Task Cada_situacao_gera_o_valor_e_a_guia_certos(Modalidade modalidade, SituacaoDaSessao situacao, long bruto, SituacaoDaGuia? guia)
+    [InlineData(ModalidadeDeTeste.Particular, SituacaoDaSessao.Presenca, 150_00, null)]
+    [InlineData(ModalidadeDeTeste.Particular, SituacaoDaSessao.FaltaCobrada, 150_00, null)]
+    [InlineData(ModalidadeDeTeste.Particular, SituacaoDaSessao.FaltaAbonada, 0, null)]
+    [InlineData(ModalidadeDeTeste.Particular, SituacaoDaSessao.Cancelamento, 0, null)]
+    [InlineData(ModalidadeDeTeste.Social, SituacaoDaSessao.Presenca, 150_00, null)]
+    [InlineData(ModalidadeDeTeste.AvaliacaoNeuropsicologica, SituacaoDaSessao.Presenca, 0, null)]
+    [InlineData(ModalidadeDeTeste.Cabefi, SituacaoDaSessao.FaltaCobrada, 0, SituacaoDaGuia.RetidaPorFalta)]
+    [InlineData(ModalidadeDeTeste.Cabefi, SituacaoDaSessao.FaltaAbonada, 0, SituacaoDaGuia.RetidaPorFalta)]
+    [InlineData(ModalidadeDeTeste.Hospitalar, SituacaoDaSessao.Cancelamento, 0, null)]
+    public async Task Cada_situacao_gera_o_valor_e_a_guia_certos(ModalidadeDeTeste modalidade, SituacaoDaSessao situacao, long bruto, SituacaoDaGuia? guia)
     {
-        TipoDeAtendimento? tipo = modalidade switch
+        TipoDeTeste? tipo = modalidade switch
         {
-            Modalidade.Cabefi => TipoDeAtendimento.Regular,
-            Modalidade.Hospitalar => TipoDeAtendimento.GuiaSimples,
+            ModalidadeDeTeste.Cabefi => TipoDeTeste.Regular,
+            ModalidadeDeTeste.Hospitalar => TipoDeTeste.GuiaSimples,
             _ => null,
         };
         var sessao = await RegistrarAsync(Pedido(await PacienteAsync(modalidade, 150_00), situacao, tipo));
@@ -115,8 +119,8 @@ public sealed class SessoesTests : IAsyncLifetime
     [Fact]
     public async Task Reajuste_nao_altera_sessao_antiga_nem_quando_ela_e_corrigida()
     {
-        var paciente = await PacienteAsync(Modalidade.Cabefi);
-        SessaoRequest Em(DateOnly data, SituacaoDaSessao situacao = SituacaoDaSessao.Presenca) => Pedido(paciente, situacao, TipoDeAtendimento.Regular, data);
+        var paciente = await PacienteAsync(ModalidadeDeTeste.Cabefi);
+        SessaoRequest Em(DateOnly data, SituacaoDaSessao situacao = SituacaoDaSessao.Presenca) => Pedido(paciente, situacao, TipoDeTeste.Regular, data);
         var antiga = await RegistrarAsync(Em(new(2040, 1, 9)));
 
         await ReajustarAsync(new(2040, 1, 8)); // com início antes da sessão já registrada
@@ -136,9 +140,9 @@ public sealed class SessoesTests : IAsyncLifetime
     [Fact]
     public async Task Mudar_o_cadastro_nao_altera_sessao_antiga()
     {
-        var paciente = await PacienteAsync(Modalidade.Particular, 150_00);
+        var paciente = await PacienteAsync(ModalidadeDeTeste.Particular, 150_00);
         var antiga = await RegistrarAsync(Pedido(paciente));
-        await _http.EnviarAsync(HttpMethod.Put, $"/api/pacientes/{paciente}", Cadastro(Modalidade.Particular, 180_00));
+        await _http.EnviarAsync(HttpMethod.Put, $"/api/pacientes/{paciente}", Cadastro(ModalidadeDeTeste.Particular, 180_00));
 
         Assert.Equal(150_00, (await _http.GetFromJsonAsync<SessaoResponse>($"{Rota}/{antiga.Id}"))!.BrutoCentavos);
         Assert.Equal(150_00, (await CorrigirAsync(antiga.Id, Pedido(paciente, data: new(2040, 1, 9)))).BrutoCentavos);
@@ -146,7 +150,7 @@ public sealed class SessoesTests : IAsyncLifetime
         Assert.Equal(120_00, (await RegistrarAsync(Pedido(paciente, valor: 120_00))).BrutoCentavos); // valor combinado só para esta
 
         // a modalidade registrada também não muda com o cadastro
-        await _http.EnviarAsync(HttpMethod.Put, $"/api/pacientes/{paciente}", Cadastro(Modalidade.Cabefi));
+        await _http.EnviarAsync(HttpMethod.Put, $"/api/pacientes/{paciente}", Cadastro(ModalidadeDeTeste.Cabefi));
         var corrigida = await CorrigirAsync(antiga.Id, Pedido(paciente));
         Assert.Equal((Modalidade.Particular, 150_00L), (corrigida.Modalidade, corrigida.BrutoCentavos));
     }
@@ -154,8 +158,8 @@ public sealed class SessoesTests : IAsyncLifetime
     [Fact]
     public async Task Guia_so_aceita_o_que_combina_com_a_sessao()
     {
-        var paciente = await PacienteAsync(Modalidade.Hospitalar);
-        SessaoRequest Com(SituacaoDaSessao situacao) => Pedido(paciente, situacao, TipoDeAtendimento.GuiaSimples);
+        var paciente = await PacienteAsync(ModalidadeDeTeste.Hospitalar);
+        SessaoRequest Com(SituacaoDaSessao situacao) => Pedido(paciente, situacao, TipoDeTeste.GuiaSimples);
         var sessao = await RegistrarAsync(Com(SituacaoDaSessao.Presenca));
 
         Assert.Equal(SituacaoDaGuia.Entregue, (await LerAsync<SessaoResponse>(await GuiaAsync(sessao.Id, SituacaoDaGuia.Entregue))).Guia);
@@ -164,7 +168,7 @@ public sealed class SessoesTests : IAsyncLifetime
         Assert.Equal(SituacaoDaGuia.RetidaPorFalta, (await CorrigirAsync(sessao.Id, Com(SituacaoDaSessao.FaltaAbonada))).Guia);
         Assert.Equal(HttpStatusCode.BadRequest, (await GuiaAsync(sessao.Id, SituacaoDaGuia.Faturada)).StatusCode);
 
-        var particular = await RegistrarAsync(Pedido(await PacienteAsync(Modalidade.Particular, 100_00)));
+        var particular = await RegistrarAsync(Pedido(await PacienteAsync(ModalidadeDeTeste.Particular, 100_00)));
         Assert.Equal(HttpStatusCode.BadRequest, (await GuiaAsync(particular.Id, SituacaoDaGuia.Entregue)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await GuiaAsync(999, SituacaoDaGuia.Entregue)).StatusCode);
     }
@@ -172,9 +176,9 @@ public sealed class SessoesTests : IAsyncLifetime
     [Fact]
     public async Task Recusa_dados_invalidos()
     {
-        var particular = await PacienteAsync(Modalidade.Particular, 100_00);
-        var cabefi = await PacienteAsync(Modalidade.Cabefi);
-        var inativo = await PacienteAsync(Modalidade.Particular, 100_00);
+        var particular = await PacienteAsync(ModalidadeDeTeste.Particular, 100_00);
+        var cabefi = await PacienteAsync(ModalidadeDeTeste.Cabefi);
+        var inativo = await PacienteAsync(ModalidadeDeTeste.Particular, 100_00);
         await _http.EnviarAsync(HttpMethod.Put, $"/api/pacientes/{inativo}/situacao", new SituacaoRequest(false));
 
         foreach (var (pedido, erro) in new (SessaoRequest, string)[]
@@ -184,10 +188,10 @@ public sealed class SessoesTests : IAsyncLifetime
             (Pedido(inativo), "inativo"),
             (Pedido(particular, data: Hoje.AddDays(1)), "futuro"),
             (Pedido(particular, data: new(204, 1, 10)), "Confira o ano"),
-            (Pedido(particular, tipo: TipoDeAtendimento.Regular), "Só os convênios"),
+            (Pedido(particular, tipo: TipoDeTeste.Regular), "Só os convênios"),
             (Pedido(particular, valor: -1), "Informe um valor"),
             (Pedido(cabefi), "tipo de atendimento"),
-            (Pedido(cabefi, tipo: TipoDeAtendimento.GuiaDupla), "tipo de atendimento"),
+            (Pedido(cabefi, tipo: TipoDeTeste.GuiaDupla), "tipo de atendimento"),
         })
         {
             var resposta = await _http.GravarAsync(Rota, pedido);
@@ -206,12 +210,12 @@ public sealed class SessoesTests : IAsyncLifetime
     [Fact]
     public async Task Filtra_por_mes_e_soma_so_o_que_foi_filtrado()
     {
-        var ana = await PacienteAsync(Modalidade.Particular, 100_00, "Ana Fictícia");
-        var bia = await PacienteAsync(Modalidade.Cabefi, nome: "Bia Fictícia");
+        var ana = await PacienteAsync(ModalidadeDeTeste.Particular, 100_00, "Ana Fictícia");
+        var bia = await PacienteAsync(ModalidadeDeTeste.Cabefi, nome: "Bia Fictícia");
         await RegistrarAsync(Pedido(ana, data: new(2039, 12, 31)));
         await RegistrarAsync(Pedido(ana, data: new(2040, 1, 1)));
         await RegistrarAsync(Pedido(ana, SituacaoDaSessao.FaltaCobrada, data: new(2040, 1, 2)));
-        await RegistrarAsync(Pedido(bia, tipo: TipoDeAtendimento.Regular, data: new(2040, 1, 3)));
+        await RegistrarAsync(Pedido(bia, tipo: TipoDeTeste.Regular, data: new(2040, 1, 3)));
 
         var janeiro = await BuscarAsync(new() { Mes = new(2040, 1, 20) });
         Assert.Equal((3, 2, 253_50L, 249_22L), (janeiro.Pagina.Total, janeiro.Atendimentos, janeiro.BrutoCentavos, janeiro.LiquidoCentavos));
@@ -221,7 +225,7 @@ public sealed class SessoesTests : IAsyncLifetime
         Assert.Equal(3, (await BuscarAsync(new() { PacienteId = ana })).Pagina.Total);
         Assert.Equal(1, (await BuscarAsync(new() { Guia = SituacaoDaGuia.AEntregar })).Pagina.Total);
         Assert.Equal(1, (await BuscarAsync(new() { Situacao = SituacaoDaSessao.FaltaCobrada })).Pagina.Total);
-        Assert.Equal(1, (await BuscarAsync(new() { Modalidade = Modalidade.Cabefi })).Pagina.Total);
+        Assert.Equal(1, (await BuscarAsync(new() { Modalidade = Modalidade.Convenio })).Pagina.Total);
         var vazia = await BuscarAsync(new() { Mes = new(2041, 1, 1) });
         Assert.Equal((0, 0L), (vazia.Pagina.Total, vazia.BrutoCentavos));
     }
@@ -229,7 +233,7 @@ public sealed class SessoesTests : IAsyncLifetime
     [Fact]
     public async Task Excluir_remove_so_a_sessao()
     {
-        var paciente = await PacienteAsync(Modalidade.Particular, 100_00);
+        var paciente = await PacienteAsync(ModalidadeDeTeste.Particular, 100_00);
         var sessao = await RegistrarAsync(Pedido(paciente));
         Assert.Equal(HttpStatusCode.NoContent, (await _http.EnviarAsync(HttpMethod.Delete, $"{Rota}/{sessao.Id}")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await _http.EnviarAsync(HttpMethod.Delete, $"{Rota}/{sessao.Id}")).StatusCode);
@@ -239,10 +243,10 @@ public sealed class SessoesTests : IAsyncLifetime
     [Fact]
     public async Task Recentes_traz_primeiro_quem_teve_sessao_registrada_por_ultimo()
     {
-        var a = await PacienteAsync(Modalidade.Particular, 100_00, "Ana");
-        var b = await PacienteAsync(Modalidade.Particular, 100_00, "Bia");
-        var c = await PacienteAsync(Modalidade.Particular, 100_00, "Caio");
-        var inativo = await PacienteAsync(Modalidade.Particular, 100_00, "Davi");
+        var a = await PacienteAsync(ModalidadeDeTeste.Particular, 100_00, "Ana");
+        var b = await PacienteAsync(ModalidadeDeTeste.Particular, 100_00, "Bia");
+        var c = await PacienteAsync(ModalidadeDeTeste.Particular, 100_00, "Caio");
+        var inativo = await PacienteAsync(ModalidadeDeTeste.Particular, 100_00, "Davi");
         foreach (var id in new[] { b, inativo, c })
             await RegistrarAsync(Pedido(id));
         await _http.EnviarAsync(HttpMethod.Put, $"/api/pacientes/{inativo}/situacao", new SituacaoRequest(false));
@@ -254,7 +258,7 @@ public sealed class SessoesTests : IAsyncLifetime
     [Fact]
     public async Task Lista_e_dividida_em_paginas_e_o_total_soma_todas()
     {
-        var paciente = await PacienteAsync(Modalidade.Particular, 100_00);
+        var paciente = await PacienteAsync(ModalidadeDeTeste.Particular, 100_00);
         using (var escopo = _api.Services.CreateScope())
         {
             var db = escopo.ServiceProvider.BancoDaPrimeiraConta();

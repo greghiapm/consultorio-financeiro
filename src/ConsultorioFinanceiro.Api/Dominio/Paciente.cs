@@ -15,6 +15,10 @@ public sealed class Paciente : IDaUsuaria
 
     public string? Contato { get; set; }
     public Modalidade Modalidade { get; set; }
+
+    /// <summary>Só na modalidade convênio.</summary>
+    public int? ConvenioId { get; set; }
+    public Convenio? Convenio { get; set; }
     public long? ValorCentavos { get; set; }
     public FormaDePagamento? Forma { get; set; }
     public Periodicidade? Periodicidade { get; set; }

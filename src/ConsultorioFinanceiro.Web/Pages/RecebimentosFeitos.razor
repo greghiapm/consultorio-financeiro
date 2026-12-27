@@ -17,11 +17,11 @@
     </label>
     <label>
         Convênio
-        <select @bind="filtro.Convenio" @bind:after="PrimeiraPaginaAsync">
+        <select @bind="filtro.ConvenioId" @bind:after="PrimeiraPaginaAsync">
             <option value="">Todos os pagadores</option>
-            @foreach (var m in Enum.GetValues<Modalidade>().Where(m => m.EhConvenio()))
+            @foreach (var c in convenios)
             {
-                <option value="@m">@Formatos.Nome(m)</option>
+                <option value="@c.Id" @key="c.Id">@c.Nome</option>
             }
         </select>
     </label>
@@ -79,8 +79,13 @@ else
     private readonly BuscarRecebimentosRequest filtro = new();
     private BuscaDeRecebimentosResponse? busca;
     private int pedidoAtual;
+    private List<ConvenioResponse> convenios = [];
 
-    protected override Task OnInitializedAsync() => MudarMesAsync(Calendario.Hoje);
+    protected override async Task OnInitializedAsync()
+    {
+        await ExecutarAsync(async () => convenios = await Api.LerAsync<List<ConvenioResponse>>("api/convenios"));
+        await MudarMesAsync(Calendario.Hoje);
+    }
 
     private Task PrimeiraPaginaAsync() => IrParaAsync(1);
 

@@ -25,14 +25,14 @@ public sealed class FinanceiroDbContext(DbContextOptions<FinanceiroDbContext> op
     public DbSet<Avaliacao> Avaliacoes => Set<Avaliacao>();
     public DbSet<Recebimento> Recebimentos => Set<Recebimento>();
     public DbSet<Alocacao> Alocacoes => Set<Alocacao>();
-    public DbSet<VencimentoDeConvenio> VencimentosDeConvenio => Set<VencimentoDeConvenio>();
+    public DbSet<Convenio> Convenios => Set<Convenio>();
+    public DbSet<TipoDoConvenio> TiposDeConvenio => Set<TipoDoConvenio>();
     public DbSet<RegraDeValor> Regras => Set<RegraDeValor>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder convencoes)
     {
         // por extenso no banco: mudar a ordem dos enums não muda o significado dos registros
         convencoes.Properties<Modalidade>().HaveConversion<string>().HaveMaxLength(30);
-        convencoes.Properties<TipoDeAtendimento>().HaveConversion<string>().HaveMaxLength(30);
         convencoes.Properties<SituacaoDaSessao>().HaveConversion<string>().HaveMaxLength(30);
         convencoes.Properties<SituacaoDaGuia>().HaveConversion<string>().HaveMaxLength(30);
         convencoes.Properties<FormaDePagamento>().HaveConversion<string>().HaveMaxLength(30);
@@ -83,6 +83,8 @@ public sealed class FinanceiroDbContext(DbContextOptions<FinanceiroDbContext> op
             e.HasIndex(p => new { p.UsuariaId, p.NomeBusca });
             e.Property(p => p.Contato).HasMaxLength(120);
             e.Property(p => p.Observacoes).HasMaxLength(1000);
+            e.HasOne(p => p.Convenio).WithMany().HasForeignKey(p => new { p.UsuariaId, p.ConvenioId })
+                .HasPrincipalKey(c => new { c.UsuariaId, c.Id }).OnDelete(DeleteBehavior.Restrict);
         });
 
         model.Entity<Sessao>(e =>
@@ -92,6 +94,10 @@ public sealed class FinanceiroDbContext(DbContextOptions<FinanceiroDbContext> op
             // paciente com histórico não é apagado
             e.HasOne(s => s.Paciente).WithMany().HasForeignKey(s => new { s.UsuariaId, s.PacienteId })
                 .HasPrincipalKey(p => new { p.UsuariaId, p.Id }).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(s => s.Convenio).WithMany().HasForeignKey(s => new { s.UsuariaId, s.ConvenioId })
+                .HasPrincipalKey(c => new { c.UsuariaId, c.Id }).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(s => s.Tipo).WithMany().HasForeignKey(s => new { s.UsuariaId, s.TipoId })
+                .HasPrincipalKey(t => new { t.UsuariaId, t.Id }).OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(s => new { s.UsuariaId, s.Data });
             e.HasIndex(s => new { s.PacienteId, s.Data });
         });
@@ -112,6 +118,8 @@ public sealed class FinanceiroDbContext(DbContextOptions<FinanceiroDbContext> op
                 .HasPrincipalKey<Sessao>(s => new { s.UsuariaId, s.Id }).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(c => c.Avaliacao).WithMany(a => a.Parcelas).HasForeignKey(c => new { c.UsuariaId, c.AvaliacaoId })
                 .HasPrincipalKey(a => new { a.UsuariaId, a.Id }).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(c => c.Convenio).WithMany().HasForeignKey(c => new { c.UsuariaId, c.ConvenioId })
+                .HasPrincipalKey(v => new { v.UsuariaId, v.Id }).OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(c => new { c.UsuariaId, c.Competencia });
             e.HasIndex(c => new { c.UsuariaId, c.Vencimento });
             e.HasIndex(c => new { c.PacienteId, c.Vencimento });
@@ -131,11 +139,13 @@ public sealed class FinanceiroDbContext(DbContextOptions<FinanceiroDbContext> op
             e.HasAlternateKey(r => new { r.UsuariaId, r.Id });
             e.ToTable(t =>
             {
-                t.HasCheckConstraint("CK_Recebimentos_Pagador", "(PacienteId IS NULL) <> (Convenio IS NULL)");
+                t.HasCheckConstraint("CK_Recebimentos_Pagador", "(PacienteId IS NULL) <> (ConvenioId IS NULL)");
                 t.HasCheckConstraint("CK_Recebimentos_Valor", "ValorCentavos > 0");
             });
             e.HasOne(r => r.Paciente).WithMany().HasForeignKey(r => new { r.UsuariaId, r.PacienteId })
                 .HasPrincipalKey(p => new { p.UsuariaId, p.Id }).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(r => r.Convenio).WithMany().HasForeignKey(r => new { r.UsuariaId, r.ConvenioId })
+                .HasPrincipalKey(c => new { c.UsuariaId, c.Id }).OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(r => new { r.UsuariaId, r.Data });
         });
 
@@ -151,16 +161,32 @@ public sealed class FinanceiroDbContext(DbContextOptions<FinanceiroDbContext> op
             e.HasIndex(a => new { a.RecebimentoId, a.CobrancaId }).IsUnique();
         });
 
-        model.Entity<VencimentoDeConvenio>(e =>
+        model.Entity<Convenio>(e =>
         {
             DaUsuaria(e);
-            e.HasKey(v => new { v.UsuariaId, v.Convenio });
+            e.HasAlternateKey(c => new { c.UsuariaId, c.Id });
+            // NOCASE: "CABEFI" e "Cabefi" são o mesmo convênio
+            e.Property(c => c.Nome).HasMaxLength(ConvenioRequest.TamanhoDoNome).UseCollation("NOCASE");
+            e.HasIndex(c => new { c.UsuariaId, c.Nome }).IsUnique();
+        });
+
+        model.Entity<TipoDoConvenio>(e =>
+        {
+            DaUsuaria(e);
+            e.ToTable("TiposDeConvenio");
+            e.HasAlternateKey(t => new { t.UsuariaId, t.Id });
+            e.Property(t => t.Nome).HasMaxLength(NovoTipoRequest.TamanhoDoNome).UseCollation("NOCASE");
+            e.HasOne(t => t.Convenio).WithMany(c => c.Tipos).HasForeignKey(t => new { t.UsuariaId, t.ConvenioId })
+                .HasPrincipalKey(c => new { c.UsuariaId, c.Id }).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(t => new { t.ConvenioId, t.Nome }).IsUnique();
         });
 
         model.Entity<RegraDeValor>(e =>
         {
             DaUsuaria(e);
-            e.HasIndex(r => new { r.UsuariaId, r.Modalidade, r.Tipo, r.VigenteDesde }).IsUnique();
+            e.HasOne(r => r.Tipo).WithMany().HasForeignKey(r => new { r.UsuariaId, r.TipoId })
+                .HasPrincipalKey(t => new { t.UsuariaId, t.Id }).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(r => new { r.TipoId, r.VigenteDesde }).IsUnique();
         });
     }
 

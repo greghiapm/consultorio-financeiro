@@ -58,13 +58,47 @@ public static partial class LeituraDePlanilha
         _ => null,
     };
 
-    public static Modalidade? LerModalidade(object? celula) => Achar<Modalidade>(celula,
-        ("cabefi", Modalidade.Cabefi), ("hospitalar", Modalidade.Hospitalar), ("particular", Modalidade.Particular),
-        ("avaliacao", Modalidade.AvaliacaoNeuropsicologica), ("neuro", Modalidade.AvaliacaoNeuropsicologica), ("social", Modalidade.Social));
+    /// <summary>
+    /// A modalidade escrita na célula. Um convênio é reconhecido pelo nome cadastrado na conta (como "CABEFI" em
+    /// "CABEFI inicial"); as outras modalidades, pelas palavras de sempre.
+    /// </summary>
+    public static (Modalidade Modalidade, Convenio? Convenio)? LerModalidade(object? celula, IReadOnlyCollection<Convenio> convenios)
+    {
+        var texto = Normalizar(Texto(celula));
+        if (texto.Split(' ').Contains("nao"))
+            return null;
+        // o nome mais longo primeiro: "Unimed Saúde" antes de "Unimed"
+        if (convenios.Where(c => ContemPalavras(texto, Normalizar(c.Nome))).MaxBy(c => c.Nome.Length) is { } convenio)
+            return (Modalidade.Convenio, convenio);
+        return Achar<Modalidade>(celula, ("particular", Modalidade.Particular), ("avaliacao", Modalidade.AvaliacaoNeuropsicologica),
+            ("neuro", Modalidade.AvaliacaoNeuropsicologica), ("social", Modalidade.Social)) is { } modalidade ? (modalidade, null) : null;
+    }
 
-    public static TipoDeAtendimento? LerTipo(object? celula) => Achar<TipoDeAtendimento>(celula,
-        ("inicial", TipoDeAtendimento.Inicial), ("regular", TipoDeAtendimento.Regular),
-        ("simples", TipoDeAtendimento.GuiaSimples), ("dupla", TipoDeAtendimento.GuiaDupla));
+    /// <summary>
+    /// O tipo de atendimento do convênio escrito na célula: o nome inteiro ("Guia dupla") ou só as palavras que o
+    /// distinguem ("dupla", "inicial"). Mais de um tipo possível é dúvida, e dúvida não vira palpite.
+    /// </summary>
+    public static TipoDoConvenio? LerTipo(object? celula, IReadOnlyCollection<TipoDoConvenio> tipos)
+    {
+        var texto = Normalizar(Texto(celula));
+        if (texto.Length == 0 || texto.Split(' ').Contains("nao"))
+            return null;
+        var inteiros = tipos.Where(t => ContemPalavras(texto, Normalizar(t.Nome))).ToList();
+        if (inteiros.Count > 0)
+            return inteiros.MaxBy(t => t.Nome.Length);
+        var palavras = texto.Split(' ').ToHashSet();
+        var pelasPalavras = tipos
+            .Select(t => (Tipo: t, Proprias: Normalizar(t.Nome).Split(' ').Where(p => !PalavrasComuns.Contains(p)).ToList()))
+            .Where(t => t.Proprias.Count > 0 && t.Proprias.All(palavras.Contains))
+            .ToList();
+        return pelasPalavras.Count == 1 ? pelasPalavras[0].Tipo : null;
+    }
+
+    /// <summary>Palavras que aparecem no nome de vários tipos e não distinguem um do outro.</summary>
+    private static readonly HashSet<string> PalavrasComuns = ["atendimento", "sessao", "consulta", "guia", "de", "da", "do", "e"];
+
+    private static bool ContemPalavras(string texto, string nome) =>
+        nome.Length > 0 && $" {texto} ".Contains($" {nome} ", StringComparison.Ordinal);
 
     /// <summary>Só "falta" não basta: a cobrada e a abonada têm valores diferentes.</summary>
     public static SituacaoDaSessao? LerSituacao(object? celula) => Achar<SituacaoDaSessao>(celula,

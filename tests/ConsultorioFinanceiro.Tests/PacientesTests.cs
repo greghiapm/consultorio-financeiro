@@ -11,8 +11,13 @@ public sealed class PacientesTests : IAsyncLifetime
 
     private readonly ApiFactory _api = new();
     private HttpClient _http = null!;
+    private ConveniosDeTeste _convenios = null!;
 
-    public async Task InitializeAsync() => _http = await _api.NovoAparelho().DentroAsync();
+    public async Task InitializeAsync()
+    {
+        _http = await _api.NovoAparelho().DentroAsync();
+        _convenios = await _http.CadastrarConveniosAsync();
+    }
 
     public Task DisposeAsync()
     {
@@ -20,8 +25,8 @@ public sealed class PacientesTests : IAsyncLifetime
         return Task.CompletedTask;
     }
 
-    private static PacienteRequest Novo(string nome = "Paciente Fictício", Modalidade modalidade = Modalidade.Particular, long? valor = 150_00) =>
-        new() { Nome = nome, Modalidade = modalidade, ValorCentavos = valor };
+    private PacienteRequest Novo(string nome = "Paciente Fictício", Modalidade modalidade = Modalidade.Particular, long? valor = 150_00) =>
+        new() { Nome = nome, Modalidade = modalidade, ValorCentavos = valor, ConvenioId = modalidade == Modalidade.Convenio ? _convenios.Cabefi : null };
 
     private async Task<PacienteResponse> CriarAsync(PacienteRequest pedido)
     {
@@ -71,7 +76,7 @@ public sealed class PacientesTests : IAsyncLifetime
         pedido.Observacoes = "Prefere recibo no fim do mês.";
         var criado = await CriarAsync(pedido);
 
-        var esperado = new PacienteResponse(criado.Id, "Ícaro Fictício", "(00) 00000-0000", Modalidade.Particular, 150_00,
+        var esperado = new PacienteResponse(criado.Id, "Ícaro Fictício", "(00) 00000-0000", Modalidade.Particular, null, null, 150_00,
             FormaDePagamento.Pix, Periodicidade.Mensal, 10, true, new(2040, 1, 10), "Prefere recibo no fim do mês.", true);
         Assert.Equal(esperado, criado);
         Assert.Equal(esperado, await _http.GetFromJsonAsync<PacienteResponse>($"{Rota}/{criado.Id}"));
@@ -89,8 +94,8 @@ public sealed class PacientesTests : IAsyncLifetime
         await RecusaAsync(new() { Nome = "Fulana" }, "Escolha a modalidade.");
         await RecusaAsync(Novo(valor: null), "Informe o valor do atendimento.");
         await RecusaAsync(Novo(valor: -1), "Informe um valor entre R$ 0,00 e R$ 1.000.000,00.");
-        await RecusaAsync(new() { Nome = "Fulana", Modalidade = Modalidade.Cabefi, DiaVencimento = 32 }, "O dia de vencimento vai de 1 a 31.");
-        await RecusaAsync(new() { Nome = "Fulana", Modalidade = Modalidade.Cabefi, ContratoAssinado = true, ContratoData = new(2040, 1, 11) },
+        await RecusaAsync(new() { Nome = "Fulana", Modalidade = Modalidade.Convenio, ConvenioId = _convenios.Cabefi, DiaVencimento = 32 }, "O dia de vencimento vai de 1 a 31.");
+        await RecusaAsync(new() { Nome = "Fulana", Modalidade = Modalidade.Convenio, ConvenioId = _convenios.Cabefi, ContratoAssinado = true, ContratoData = new(2040, 1, 11) },
             "A data do contrato não pode ser no futuro.");
         Assert.Equal(0, (await BuscarAsync(new())).Total);
     }
@@ -98,7 +103,7 @@ public sealed class PacientesTests : IAsyncLifetime
     [Fact]
     public async Task Valor_individual_so_existe_no_particular_e_no_social()
     {
-        Assert.Null((await CriarAsync(Novo(modalidade: Modalidade.Cabefi))).ValorCentavos);
+        Assert.Null((await CriarAsync(Novo(modalidade: Modalidade.Convenio))).ValorCentavos);
         Assert.Null((await CriarAsync(Novo(modalidade: Modalidade.AvaliacaoNeuropsicologica))).ValorCentavos);
         Assert.Equal(0, (await CriarAsync(Novo(modalidade: Modalidade.Social, valor: 0))).ValorCentavos);
     }
@@ -107,14 +112,14 @@ public sealed class PacientesTests : IAsyncLifetime
     public async Task Busca_ignora_acentos_e_maiusculas_e_combina_filtros()
     {
         await CriarAsync(Novo("José Antônio Fictício"));
-        await CriarAsync(Novo("Ângela Exemplo", Modalidade.Cabefi));
+        await CriarAsync(Novo("Ângela Exemplo", Modalidade.Convenio));
         await CriarAsync(Novo("Bruno 100% Teste"));
 
         // Ângela vem antes de Bruno: o acento não a joga para o fim
         Assert.Equal(["Ângela Exemplo", "Bruno 100% Teste", "José Antônio Fictício"], (await BuscarAsync(new())).Itens.Select(p => p.Nome));
         Assert.Equal("José Antônio Fictício", Assert.Single((await BuscarAsync(new() { Nome = "ANTONIO" })).Itens).Nome);
-        Assert.Equal("Ângela Exemplo", Assert.Single((await BuscarAsync(new() { Modalidade = Modalidade.Cabefi })).Itens).Nome);
-        Assert.Empty((await BuscarAsync(new() { Nome = "jose", Modalidade = Modalidade.Cabefi })).Itens);
+        Assert.Equal("Ângela Exemplo", Assert.Single((await BuscarAsync(new() { Modalidade = Modalidade.Convenio })).Itens).Nome);
+        Assert.Empty((await BuscarAsync(new() { Nome = "jose", Modalidade = Modalidade.Convenio })).Itens);
         Assert.Equal("Bruno 100% Teste", Assert.Single((await BuscarAsync(new() { Nome = "%" })).Itens).Nome); // não é curinga
     }
 

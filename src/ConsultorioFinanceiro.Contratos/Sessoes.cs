@@ -33,9 +33,8 @@ public sealed class SessaoRequest
     [EnumDataType(typeof(SituacaoDaSessao), ErrorMessage = "Escolha a situação.")]
     public SituacaoDaSessao? Situacao { get; set; }
 
-    /// <summary>Só nos convênios.</summary>
-    [EnumDataType(typeof(TipoDeAtendimento), ErrorMessage = "Escolha o tipo de atendimento.")]
-    public TipoDeAtendimento? Tipo { get; set; }
+    /// <summary>Só nos convênios: um dos tipos de atendimento do convênio do paciente.</summary>
+    public int? TipoId { get; set; }
 
     /// <summary>
     /// Em centavos. Só no particular e no social; sem ele, vale o do cadastro (ou, na correção, o já registrado).
@@ -48,7 +47,8 @@ public sealed class SessaoRequest
 /// <param name="ValorCentavos">Valor cheio no momento do registro, mesmo que a situação não gere cobrança.</param>
 /// <param name="RecebidoCentavos">Com algum valor, a sessão só muda depois de desfazer o pagamento.</param>
 public sealed record SessaoResponse(
-    int Id, int PacienteId, string Paciente, DateOnly Data, Modalidade Modalidade, TipoDeAtendimento? Tipo,
+    int Id, int PacienteId, string Paciente, DateOnly Data, Modalidade Modalidade,
+    int? ConvenioId, string? Convenio, int? TipoId, string? Tipo,
     SituacaoDaSessao Situacao, SituacaoDaGuia? Guia, long ValorCentavos, long Percentual,
     long BrutoCentavos, long DescontoCentavos, long LiquidoCentavos, int? CobrancaId, long RecebidoCentavos);
 
@@ -63,6 +63,8 @@ public sealed class BuscarSessoesRequest
 
     [EnumDataType(typeof(Modalidade))]
     public Modalidade? Modalidade { get; set; }
+
+    public int? ConvenioId { get; set; }
 
     [EnumDataType(typeof(SituacaoDaSessao))]
     public SituacaoDaSessao? Situacao { get; set; }

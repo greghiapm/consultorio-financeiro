@@ -14,6 +14,10 @@ public sealed class Cobranca : IDaUsuaria
     public Paciente? Paciente { get; set; }
     public Modalidade Modalidade { get; set; }
 
+    /// <summary>Quem paga: o convênio, quando houver; senão, o paciente.</summary>
+    public int? ConvenioId { get; set; }
+    public Convenio? Convenio { get; set; }
+
     public int? SessaoId { get; set; }
     public Sessao? Sessao { get; set; }
 
@@ -38,6 +42,7 @@ public sealed class Cobranca : IDaUsuaria
         UsuariaId = sessao.UsuariaId,
         PacienteId = sessao.PacienteId,
         Modalidade = sessao.Modalidade,
+        ConvenioId = sessao.ConvenioId,
         ValorCentavos = sessao.LiquidoCentavos,
         Competencia = RegrasDeCobranca.Competencia(sessao.Data),
         Vencimento = VencimentoPadrao(sessao, paciente, diaDoConvenio),
@@ -71,7 +76,8 @@ public sealed class Recebimento : IDaUsuaria
 
     public int? PacienteId { get; set; }
     public Paciente? Paciente { get; set; }
-    public Modalidade? Convenio { get; set; }
+    public int? ConvenioId { get; set; }
+    public Convenio? Convenio { get; set; }
 
     public List<Alocacao> Alocacoes { get; } = [];
 }
@@ -86,12 +92,4 @@ public sealed class Alocacao : IDaUsuaria
     public int CobrancaId { get; set; }
     public Cobranca? Cobranca { get; set; }
     public long ValorCentavos { get; set; }
-}
-
-/// <summary>Dia em que o convênio costuma pagar. Sem registro, vale o último dia do mês seguinte.</summary>
-public sealed class VencimentoDeConvenio : IDaUsuaria
-{
-    public int UsuariaId { get; set; }
-    public Modalidade Convenio { get; set; }
-    public int? Dia { get; set; }
 }

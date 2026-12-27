@@ -65,7 +65,7 @@ else
                     <a href="pacientes/@p.Id">
                         <strong>@p.Nome</strong>
                         <span class="linha">
-                            <Etiqueta Modalidade="p.Modalidade" />
+                            <Etiqueta Modalidade="p.Modalidade" Convenio="@p.Convenio" />
                             @if (!p.Ativo)
                             {
                                 <span class="etiqueta">Inativo</span>

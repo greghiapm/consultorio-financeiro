@@ -1,0 +1,61 @@
+@inherits TelaComApi
+
+<section class="cartao" aria-label="Novo convênio">
+    <h2>Novo convênio</h2>
+    <EditForm Model="campos" OnValidSubmit="SalvarAsync" class="formulario">
+        <DataAnnotationsValidator />
+        <div class="campos">
+            <label class="largo">
+                Nome do convênio
+                <InputText @bind-Value="campos.Nome" maxlength="60" placeholder="Ex.: Unimed" />
+                <ValidationMessage For="() => campos.Nome" />
+            </label>
+            <label class="largo">
+                Dia do mês seguinte em que costuma pagar
+                <InputNumber @bind-Value="campos.DiaVencimento" min="1" max="31" inputmode="numeric" placeholder="Último dia" ParsingErrorMessage="O dia de vencimento vai de 1 a 31." />
+                <ValidationMessage For="() => campos.DiaVencimento" />
+            </label>
+            <label class="largo">
+                Primeiro tipo de atendimento
+                <InputText @bind-Value="tipo.Nome" maxlength="60" placeholder="Ex.: sessão" />
+            </label>
+            <label>
+                Valor bruto
+                <CampoDecimal @bind-Value="tipo.BrutoCentavos" />
+            </label>
+            <label>
+                Desconto (%)
+                <CampoDecimal @bind-Value="tipo.Percentual" Percentual />
+            </label>
+        </div>
+        <ValidationMessage For="() => campos.Tipos" />
+        <p class="dica">Outros tipos de atendimento, cada um com o seu valor, entram depois, no cartão do convênio.</p>
+        @if (Erro is not null)
+        {
+            <p class="mensagem-erro" role="alert">@Erro</p>
+        }
+        <div class="acoes"><button type="submit" class="btn" disabled="@Ocupado">Cadastrar convênio</button></div>
+    </EditForm>
+</section>
+
+@code {
+    [Parameter] public EventCallback Mudou { get; set; }
+
+    private NovoConvenioRequest campos = null!;
+    private NovoTipoRequest tipo = null!;
+
+    protected override void OnInitialized() => Limpar();
+
+    private void Limpar()
+    {
+        tipo = new() { Percentual = 0 };
+        campos = new() { Tipos = [tipo] };
+    }
+
+    private Task SalvarAsync() => ExecutarAsync(async () =>
+    {
+        await Api.GravarAsync<ConvenioResponse>("api/convenios", campos);
+        Limpar();
+        await Mudou.InvokeAsync();
+    });
+}

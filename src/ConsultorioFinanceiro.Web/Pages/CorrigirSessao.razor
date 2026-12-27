@@ -16,7 +16,7 @@ else
 {
     <div class="cabecalho">
         <h2>@sessao.Paciente</h2>
-        <Etiqueta Modalidade="sessao.Modalidade" />
+        <Etiqueta Modalidade="sessao.Modalidade" Convenio="@sessao.Convenio" />
     </div>
     @if (sessao.CobrancaId is { } cobranca)
     {
@@ -29,7 +29,8 @@ else
     }
     @if (sessao.RecebidoCentavos == 0)
     {
-        <FormularioDeSessao Campos="campos" Modalidade="sessao.Modalidade" ValorDoConvenio="ValorDoConvenio"
+        <FormularioDeSessao Campos="campos" Modalidade="sessao.Modalidade"
+                            Tipos="@(sessao.ConvenioId is { } convenio ? tabelas.FindAll(t => t.ConvenioId == convenio) : [])" ValorDoConvenio="ValorDoConvenio"
                             Salvar="SalvarAsync" Ocupado="ocupado" Erro="@erro">
             <Acoes>
                 <button type="button" class="btn-texto" disabled="@ocupado" @onclick="ExcluirAsync">@(confirmando ? "Confirmar: excluir de vez" : "Excluir sessão")</button>
@@ -56,7 +57,7 @@ else
             var lida = await Api.LerAsync<SessaoResponse>($"api/sessoes/{Id}");
             campos = new()
             {
-                PacienteId = lida.PacienteId, Data = lida.Data, Situacao = lida.Situacao, Tipo = lida.Tipo,
+                PacienteId = lida.PacienteId, Data = lida.Data, Situacao = lida.Situacao, TipoId = lida.TipoId,
                 ValorCentavos = lida.Modalidade.EhConvenio() ? null : lida.ValorCentavos,
             };
             sessao = lida;
@@ -64,9 +65,9 @@ else
     }
 
     // sem mudar data nem tipo, vale o que foi registrado, mesmo que a tabela tenha mudado
-    private ValorCalculado? ValorDoConvenio() => campos.Data == sessao!.Data && campos.Tipo == sessao.Tipo
+    private ValorCalculado? ValorDoConvenio() => campos.Data == sessao!.Data && campos.TipoId == sessao.TipoId
         ? CalculoDeValor.Calcular(sessao.ValorCentavos, sessao.Percentual)
-        : tabelas.ValorEm(sessao.Modalidade, campos.Tipo, campos.Data);
+        : tabelas.ValorEm(campos.TipoId, campos.Data);
 
     private Task SalvarAsync() => ExecutarAsync(async () =>
     {

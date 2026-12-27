@@ -2,7 +2,7 @@
 @inject EstadoDeAcesso Acesso
 
 <section class="cartao" aria-label="@Nome">
-    <h3><Etiqueta Modalidade="Tabela.Modalidade" Tipo="Tabela.Tipo" /></h3>
+    <h3><Etiqueta Modalidade="Modalidade.Convenio" Tipo="@Tabela.Tipo" /></h3>
     <dl class="numeros">
         <div><dt>Bruto</dt><dd>@Formatos.Moeda(Atual.BrutoCentavos)</dd></div>
         <div><dt>Desconto de @Formatos.Percentual(Atual.Percentual)</dt><dd>@Formatos.Moeda(Atual.DescontoCentavos)</dd></div>
@@ -85,14 +85,13 @@
     private bool ocupado, confirmando;
     private string? erro;
 
-    private string Nome => $"{Formatos.Nome(Tabela.Modalidade)}, {Formatos.Nome(Tabela.Tipo)}"
-        + (Tabela.Tipo == TipoDeAtendimento.GuiaDupla ? ", quando autorizada" : "");
+    private string Nome => $"{Tabela.Convenio}, {Tabela.Tipo}";
     private ValorResponse Atual => Tabela.Historico.First(v => v.Id == Tabela.VigenteId);
     private ValorResponse MaisRecente => Tabela.Historico[0];
 
     private void Abrir() => campos = new()
     {
-        Modalidade = Tabela.Modalidade, Tipo = Tabela.Tipo,
+        TipoId = Tabela.TipoId,
         BrutoCentavos = MaisRecente.BrutoCentavos, Percentual = MaisRecente.Percentual,
     };
 

@@ -14,7 +14,8 @@ public static class SessoesEndpoints
     private static readonly DateOnly PrimeiraData = new(2000, 1, 1); // início dos valores dos convênios
 
     private static readonly Expression<Func<Sessao, SessaoResponse>> Resposta = s => new SessaoResponse(
-        s.Id, s.PacienteId, s.Paciente!.Nome, s.Data, s.Modalidade, s.Tipo, s.Situacao, s.Guia,
+        s.Id, s.PacienteId, s.Paciente!.Nome, s.Data, s.Modalidade,
+        s.ConvenioId, s.Convenio == null ? null : s.Convenio.Nome, s.TipoId, s.Tipo == null ? null : s.Tipo.Nome, s.Situacao, s.Guia,
         s.ValorCentavos, s.Percentual, s.BrutoCentavos, s.DescontoCentavos, s.LiquidoCentavos,
         s.Cobranca == null ? null : s.Cobranca.Id, s.Cobranca == null ? 0 : s.Cobranca.Alocacoes.Sum(a => a.ValorCentavos));
 
@@ -43,6 +44,8 @@ public static class SessoesEndpoints
             consulta = consulta.Where(s => s.PacienteId == paciente);
         if (pedido.Modalidade is { } modalidade)
             consulta = consulta.Where(s => s.Modalidade == modalidade);
+        if (pedido.ConvenioId is { } convenio)
+            consulta = consulta.Where(s => s.ConvenioId == convenio);
         if (pedido.Situacao is { } situacao)
             consulta = consulta.Where(s => s.Situacao == situacao);
         if (pedido.Guia is { } guia)
@@ -74,15 +77,16 @@ public static class SessoesEndpoints
             return Respostas.Invalido(nameof(pedido.PacienteId), "Paciente não encontrado.");
         if (!paciente.Ativo)
             return Respostas.Invalido(nameof(pedido.PacienteId), "Este paciente está inativo. Reative o cadastro para registrar sessões.");
-        if (Conferir(pedido, paciente.Modalidade, calendario) is { } erro)
+        if (Conferir(pedido, paciente.Modalidade, await TiposAsync(paciente.ConvenioId, db, ct), calendario) is { } erro)
             return erro;
 
         var sessao = new Sessao
         {
             PacienteId = paciente.Id,
             Modalidade = paciente.Modalidade,
+            ConvenioId = paciente.ConvenioId,
             Data = pedido.Data!.Value,
-            Tipo = pedido.Tipo,
+            TipoId = pedido.TipoId,
         };
         var (valor, percentual) = paciente.Modalidade.EhConvenio()
             ? await ValorDoConvenioAsync(sessao, db, ct)
@@ -105,12 +109,13 @@ public static class SessoesEndpoints
             return JaPaga();
         if (pedido.PacienteId != sessao.PacienteId)
             return Respostas.Invalido(nameof(pedido.PacienteId), "O paciente da sessão não pode ser trocado. Exclua a sessão e registre de novo.");
-        if (Conferir(pedido, sessao.Modalidade, calendario) is { } erro) // a modalidade da época, não a do cadastro de hoje
+        // a modalidade e o convênio da época, não os do cadastro de hoje
+        if (Conferir(pedido, sessao.Modalidade, await TiposAsync(sessao.ConvenioId, db, ct), calendario) is { } erro)
             return erro;
 
         var mudouData = sessao.Data != pedido.Data;
-        var mudouReferencia = mudouData || sessao.Tipo != pedido.Tipo;
-        (sessao.Data, sessao.Tipo) = (pedido.Data!.Value, pedido.Tipo);
+        var mudouReferencia = mudouData || sessao.TipoId != pedido.TipoId;
+        (sessao.Data, sessao.TipoId) = (pedido.Data!.Value, pedido.TipoId);
         var (valor, percentual) = (sessao.ValorCentavos, sessao.Percentual);
         if (sessao.Modalidade.EhConvenio())
         {
@@ -162,7 +167,9 @@ public static class SessoesEndpoints
                 db.Cobrancas.Remove(sobrando);
             return;
         }
-        var dia = sessao.Modalidade.EhConvenio() ? (await db.VencimentosDeConvenio.SingleOrDefaultAsync(v => v.Convenio == sessao.Modalidade, ct))?.Dia : null;
+        var dia = sessao.ConvenioId is { } convenio
+            ? await db.Convenios.Where(c => c.Id == convenio).Select(c => c.DiaVencimento).SingleOrDefaultAsync(ct)
+            : null;
         if (sessao.Cobranca is not { } cobranca)
         {
             sessao.Cobranca = Cobranca.DaSessao(sessao, paciente, dia);
@@ -174,26 +181,28 @@ public static class SessoesEndpoints
             cobranca.Vencimento = Cobranca.VencimentoPadrao(sessao, paciente, dia);
     }
 
-    internal static ValidationProblem? Conferir(SessaoRequest pedido, Modalidade modalidade, Calendario calendario)
+    /// <param name="tipos">Os tipos de atendimento do convênio da sessão; vazio fora de convênio.</param>
+    internal static ValidationProblem? Conferir(SessaoRequest pedido, Modalidade modalidade, IReadOnlyCollection<int> tipos, Calendario calendario)
     {
         if (pedido.Data > calendario.Hoje)
             return Respostas.Invalido(nameof(pedido.Data), "A data não pode ser no futuro.");
         if (pedido.Data < PrimeiraData)
             return Respostas.Invalido(nameof(pedido.Data), "Confira o ano da data.");
-        var tipos = RegrasDeModalidade.TiposDe(modalidade);
-        if (tipos.Count > 0 && (pedido.Tipo is not { } tipo || !tipos.Contains(tipo)))
-            return Respostas.Invalido(nameof(pedido.Tipo), "Escolha o tipo de atendimento do convênio.");
-        if (tipos.Count == 0 && pedido.Tipo is not null)
-            return Respostas.Invalido(nameof(pedido.Tipo), "Só os convênios têm tipo de atendimento.");
+        if (modalidade.EhConvenio() && (pedido.TipoId is not { } tipo || !tipos.Contains(tipo)))
+            return Respostas.Invalido(nameof(pedido.TipoId), "Escolha o tipo de atendimento do convênio.");
+        if (!modalidade.EhConvenio() && pedido.TipoId is not null)
+            return Respostas.Invalido(nameof(pedido.TipoId), "Só os convênios têm tipo de atendimento.");
         return null;
     }
+
+    private static async Task<IReadOnlyCollection<int>> TiposAsync(int? convenio, FinanceiroDbContext db, CancellationToken ct) =>
+        convenio is null ? [] : await db.TiposDeConvenio.Where(t => t.ConvenioId == convenio).Select(t => t.Id).ToListAsync(ct);
 
     private static bool SemValorPorSessao(Sessao sessao) => !RegrasDeSessao.TemValorPorSessao(sessao.Modalidade);
 
     private static async Task<(long Valor, long Percentual)> ValorDoConvenioAsync(Sessao sessao, FinanceiroDbContext db, CancellationToken ct)
     {
-        var regras = await db.Regras.AsNoTracking()
-            .Where(r => r.Modalidade == sessao.Modalidade && r.Tipo == sessao.Tipo).ToListAsync(ct);
+        var regras = await db.Regras.AsNoTracking().Where(r => r.TipoId == sessao.TipoId).ToListAsync(ct);
         var regra = Vigencia.Em(sessao.Data, regras, r => r.VigenteDesde)!;
         return (regra.BrutoCentavos, regra.Percentual);
     }

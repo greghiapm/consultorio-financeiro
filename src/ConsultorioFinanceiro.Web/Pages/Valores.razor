@@ -2,16 +2,16 @@
 @inject ClienteApi Api
 @inject EstadoDeAcesso Acesso
 
-<PageTitle>Valores dos convênios · Consultório Financeiro</PageTitle>
+<PageTitle>Convênios e valores · Consultório Financeiro</PageTitle>
 
-<h1>Valores dos convênios</h1>
-<p class="dica">Um reajuste vale a partir da data que você escolher. O que já foi registrado antes não muda.</p>
+<h1>Convênios e valores</h1>
+<p class="dica">Cada convênio tem os próprios tipos de atendimento e valores. Um reajuste vale a partir da data que você escolher. O que já foi registrado antes não muda.</p>
 
 @if (erro is not null)
 {
     <p class="mensagem-erro" role="alert">@erro</p>
 }
-@if (tabelas is null)
+@if (convenios is null)
 {
     @if (erro is null)
     {
@@ -20,22 +20,27 @@
 }
 else
 {
-    @foreach (var convenio in tabelas.GroupBy(t => t.Modalidade))
+    @if (convenios.Count == 0)
     {
-        <h2><Etiqueta Modalidade="convenio.Key" /></h2>
+        <p class="aviso" role="status">Nenhum convênio cadastrado. Cadastre abaixo os convênios que você atende, se houver.</p>
+    }
+    @foreach (var convenio in convenios)
+    {
+        <h2><Etiqueta Modalidade="Modalidade.Convenio" Convenio="@convenio.Nome" />@(convenio.Ativo ? "" : " (fora de uso)")</h2>
         <div class="grade">
-            @foreach (var t in convenio)
+            @foreach (var t in tabelas.Where(t => t.ConvenioId == convenio.Id))
             {
-                <CartaoDeValor @key="(t.Modalidade, t.Tipo)" Tabela="t" Mudou="CarregarAsync" />
+                <CartaoDeValor @key="t.TipoId" Tabela="t" Mudou="CarregarAsync" />
             }
-            <DiaDoConvenio Convenio="convenio.Key" Dia="vencimentos.Find(v => v.Convenio == convenio.Key)?.Dia" />
+            <DadosDoConvenio @key="(convenio.Id, convenio.Nome, convenio.DiaVencimento, convenio.Ativo)" Convenio="convenio" Mudou="CarregarAsync" />
         </div>
     }
+    <NovoConvenio Mudou="CarregarAsync" />
 }
 
 @code {
-    private List<TabelaDeValorResponse>? tabelas;
-    private List<VencimentoDoConvenioResponse> vencimentos = [];
+    private List<ConvenioResponse>? convenios;
+    private List<TabelaDeValorResponse> tabelas = [];
     private string? erro;
 
     protected override Task OnInitializedAsync() => CarregarAsync();
@@ -47,8 +52,8 @@ else
         {
             await Acesso.ProtegidoAsync(async () =>
             {
-                vencimentos = await Api.LerAsync<List<VencimentoDoConvenioResponse>>("api/valores/vencimentos");
                 tabelas = await Api.LerAsync<List<TabelaDeValorResponse>>("api/valores");
+                convenios = await Api.LerAsync<List<ConvenioResponse>>("api/convenios");
             });
         }
         catch (FalhaDaApiException e)

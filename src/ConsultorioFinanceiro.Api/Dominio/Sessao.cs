@@ -14,7 +14,13 @@ public sealed class Sessao : IDaUsuaria
     public Paciente? Paciente { get; set; }
     public DateOnly Data { get; set; }
     public Modalidade Modalidade { get; set; }
-    public TipoDeAtendimento? Tipo { get; set; }
+
+    /// <summary>Cópia do convênio do paciente no dia: mudar o cadastro não muda a sessão.</summary>
+    public int? ConvenioId { get; set; }
+    public Convenio? Convenio { get; set; }
+
+    public int? TipoId { get; set; }
+    public TipoDoConvenio? Tipo { get; set; }
     public SituacaoDaSessao Situacao { get; private set; }
     public SituacaoDaGuia? Guia { get; set; }
 

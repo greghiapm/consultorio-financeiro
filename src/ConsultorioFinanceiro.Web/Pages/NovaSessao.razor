@@ -28,9 +28,9 @@ else
 {
     <div class="cabecalho">
         <h2>@paciente.Nome</h2>
-        <Etiqueta Modalidade="paciente.Modalidade" />
+        <Etiqueta Modalidade="paciente.Modalidade" Convenio="@paciente.Convenio" />
     </div>
-    <FormularioDeSessao @key="campos" Campos="campos" Modalidade="paciente.Modalidade" ValorDoConvenio="ValorDoConvenio"
+    <FormularioDeSessao @key="campos" Campos="campos" Modalidade="paciente.Modalidade" Tipos="TiposDoPaciente" ValorDoConvenio="ValorDoConvenio"
                         Salvar="SalvarAsync" Ocupado="ocupado" Erro="@erro">
         <Acoes>
             <button type="button" class="btn btn-sec" disabled="@ocupado" @onclick="TrocarPaciente">Trocar paciente</button>
@@ -60,20 +60,19 @@ else
             PacienteId = escolhido.Id,
             Data = ultimaData ?? Calendario.Hoje,
             Situacao = SituacaoDaSessao.Presenca,
-            // o mais comum em cada convênio
-            Tipo = escolhido.Modalidade switch
-            {
-                Modalidade.Cabefi => TipoDeAtendimento.Regular,
-                Modalidade.Hospitalar => TipoDeAtendimento.GuiaSimples,
-                _ => null,
-            },
+            // com um tipo só, não há o que escolher
+            TipoId = TiposDe(escolhido.ConvenioId) is [var unico] ? unico.TipoId : null,
             ValorCentavos = escolhido.ValorCentavos,
         };
     }
 
     private void TrocarPaciente() => (paciente, erro) = (null, null);
 
-    private ValorCalculado? ValorDoConvenio() => tabelas.ValorEm(paciente!.Modalidade, campos.Tipo, campos.Data);
+    private List<TabelaDeValorResponse> TiposDe(int? convenio) => convenio is null ? [] : tabelas.FindAll(t => t.ConvenioId == convenio);
+
+    private List<TabelaDeValorResponse> TiposDoPaciente => TiposDe(paciente?.ConvenioId);
+
+    private ValorCalculado? ValorDoConvenio() => tabelas.ValorEm(campos.TipoId, campos.Data);
 
     private Task SalvarAsync() => ExecutarAsync(async () =>
     {

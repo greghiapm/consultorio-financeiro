@@ -23,7 +23,7 @@ else
     <section class="cartao">
         <h2>@c.Paciente</h2>
         <div class="linha">
-            <Etiqueta Modalidade="c.Modalidade" />
+            <Etiqueta Modalidade="c.Modalidade" Convenio="@c.Convenio" />
             <Estado Situacao="c.Situacao" />
             @if (c.SessaoId is not null)
             {

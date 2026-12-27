@@ -22,14 +22,15 @@ public static class Exportador
         var inicio = new DateOnly(ano ?? 1, 1, 1);
         var fim = new DateOnly(ano ?? 9999, 12, 31);
 
-        var pacientes = await db.Pacientes.AsNoTracking().OrderBy(p => p.NomeBusca).ThenBy(p => p.Id).ToListAsync(ct);
+        var pacientes = await db.Pacientes.AsNoTracking().Include(p => p.Convenio).OrderBy(p => p.NomeBusca).ThenBy(p => p.Id).ToListAsync(ct);
         var sessoes = await db.Sessoes.AsNoTracking().Where(s => s.Data >= inicio && s.Data <= fim).OrderBy(s => s.Data).ThenBy(s => s.Id)
             .Select(s => new
             {
                 s.Data,
                 Paciente = s.Paciente!.Nome,
                 s.Modalidade,
-                s.Tipo,
+                Convenio = s.Convenio!.Nome,
+                Tipo = s.Tipo!.Nome,
                 s.Situacao,
                 s.Guia,
                 s.BrutoCentavos,
@@ -46,7 +47,7 @@ public static class Exportador
             {
                 r.Data,
                 Paciente = r.Paciente!.Nome,
-                r.Convenio,
+                Convenio = r.Convenio!.Nome,
                 r.ValorCentavos,
                 r.Forma,
                 Aplicado = r.Alocacoes.Sum(a => a.ValorCentavos),
@@ -56,7 +57,8 @@ public static class Exportador
         using var livro = new XLWorkbook();
         Preencher(livro, "Pacientes", pacientes,
             new("Paciente", 32, p => p.Nome),
-            new("Modalidade", 26, p => Formatos.Nome(p.Modalidade)),
+            // no convênio, o nome dele: a planilha exportada pode ser importada de volta
+            new("Modalidade", 26, p => Formatos.NomeDaModalidade(p.Modalidade, p.Convenio?.Nome)),
             new("Valor do atendimento", 20, p => EmReais(p.ValorCentavos), Moeda),
             new("Contato", 26, p => p.Contato),
             new("Forma de pagamento", 20, p => p.Forma is { } forma ? Formatos.Nome(forma) : null),
@@ -69,8 +71,8 @@ public static class Exportador
         Preencher(livro, "Sessões", sessoes,
             new("Data", 12, s => Dia(s.Data), Data),
             new("Paciente", 32, s => s.Paciente),
-            new("Modalidade", 26, s => Formatos.Nome(s.Modalidade)),
-            new("Tipo de atendimento", 21, s => s.Tipo is { } tipo ? Formatos.Nome(tipo) : null),
+            new("Modalidade", 26, s => Formatos.NomeDaModalidade(s.Modalidade, s.Convenio)),
+            new("Tipo de atendimento", 21, s => s.Tipo),
             new("Situação", 16, s => Formatos.Nome(s.Situacao)),
             new("Guia", 16, s => s.Guia is { } guia ? Formatos.Nome(guia) : null),
             new("Valor bruto", 14, s => EmReais(s.BrutoCentavos), Moeda),
@@ -83,7 +85,7 @@ public static class Exportador
             new("Competência", 14, c => Dia(c.Competencia), "mm/yyyy"),
             new("Vencimento", 13, c => Dia(c.Vencimento), Data),
             new("Paciente", 32, c => c.Paciente),
-            new("Modalidade", 26, c => Formatos.Nome(c.Modalidade)),
+            new("Modalidade", 26, c => Formatos.NomeDaModalidade(c.Modalidade, c.Convenio)),
             new("Origem", 26, c => Formatos.Origem(c)),
             new("Valor", 14, c => EmReais(c.ValorCentavos), Moeda),
             new("Recebido", 14, c => EmReais(c.RecebidoCentavos), Moeda),
@@ -91,7 +93,7 @@ public static class Exportador
             new("Situação", 16, c => Formatos.Nome(c.Situacao)));
         Preencher(livro, "Recebimentos", recebimentos,
             new("Recebido em", 14, r => Dia(r.Data), Data),
-            new("Quem pagou", 32, r => r.Convenio is { } convenio ? Formatos.Nome(convenio) : r.Paciente),
+            new("Quem pagou", 32, r => r.Convenio ?? r.Paciente),
             new("Forma de pagamento", 20, r => r.Forma is { } forma ? Formatos.Nome(forma) : null),
             new("Valor", 14, r => EmReais(r.ValorCentavos), Moeda),
             new("Aplicado em cobranças", 22, r => EmReais(r.Aplicado), Moeda),

@@ -13,7 +13,8 @@ public static class RecebimentosEndpoints
     public const int PorPagina = 30;
 
     private static readonly Expression<Func<Recebimento, RecebimentoResponse>> Resposta = r => new RecebimentoResponse(
-        r.Id, r.Data, r.ValorCentavos, r.Forma, r.PacienteId, r.Paciente == null ? null : r.Paciente.Nome, r.Convenio,
+        r.Id, r.Data, r.ValorCentavos, r.Forma, r.PacienteId, r.Paciente == null ? null : r.Paciente.Nome,
+        r.ConvenioId, r.Convenio == null ? null : r.Convenio.Nome,
         r.Alocacoes.Sum(a => a.ValorCentavos), r.Alocacoes.Count);
 
     public static void MapRecebimentos(this IEndpointRouteBuilder app)
@@ -28,8 +29,8 @@ public static class RecebimentosEndpoints
     }
 
     internal static IQueryable<Recebimento> Do(this IQueryable<Recebimento> recebimentos, PagadorRequest pagador) =>
-        pagador.Convenio is { } convenio
-            ? recebimentos.Where(r => r.Convenio == convenio)
+        pagador.ConvenioId is { } convenio
+            ? recebimentos.Where(r => r.ConvenioId == convenio)
             : recebimentos.Where(r => r.PacienteId == pagador.PacienteId);
 
     private static async Task<Ok<BuscaDeRecebimentosResponse>> Buscar(
@@ -44,8 +45,8 @@ public static class RecebimentosEndpoints
         }
         if (pedido.PacienteId is { } paciente)
             consulta = consulta.Where(r => r.PacienteId == paciente);
-        if (pedido.Convenio is { } convenio)
-            consulta = consulta.Where(r => r.Convenio == convenio);
+        if (pedido.ConvenioId is { } convenio)
+            consulta = consulta.Where(r => r.ConvenioId == convenio);
 
         var totais = await consulta
             .Select(r => new { r.ValorCentavos, Aplicado = r.Alocacoes.Sum(a => a.ValorCentavos) })
@@ -91,6 +92,8 @@ public static class RecebimentosEndpoints
         await using var transacao = await db.Database.BeginTransactionAsync(ct); // saldo conferido e gravado sem ninguém no meio
         if (pedido.PacienteId is { } paciente && !await db.Pacientes.AnyAsync(p => p.Id == paciente, ct))
             return Respostas.Invalido(nameof(pedido.PacienteId), "Paciente não encontrado.");
+        if (pedido.ConvenioId is { } convenio && !await db.Convenios.AnyAsync(c => c.Id == convenio, ct))
+            return Respostas.Invalido(nameof(pedido.ConvenioId), "Convênio não encontrado.");
         if (await ConferirAsync(pedido, db, ct) is { } erro)
             return erro;
 
@@ -100,7 +103,7 @@ public static class RecebimentosEndpoints
             ValorCentavos = pedido.ValorCentavos!.Value,
             Forma = pedido.Forma,
             PacienteId = pedido.PacienteId,
-            Convenio = pedido.Convenio,
+            ConvenioId = pedido.ConvenioId,
         };
         recebimento.Alocacoes.AddRange(pedido.Alocacoes.Select(a => new Alocacao { CobrancaId = a.CobrancaId, ValorCentavos = a.ValorCentavos }));
         db.Recebimentos.Add(recebimento);

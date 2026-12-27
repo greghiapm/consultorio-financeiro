@@ -38,8 +38,7 @@ public static class PacientesEndpoints
         var total = await consulta.CountAsync(ct);
         var itens = await consulta.OrderBy(p => p.NomeBusca).ThenBy(p => p.Id)
             .Skip((pedido.Pagina - 1) * PorPagina).Take(PorPagina)
-            .Select(p => new PacienteResumo(p.Id, p.Nome, p.Modalidade, p.ValorCentavos, p.ContratoAssinado, p.Ativo))
-            .ToListAsync(ct);
+            .Select(Resumo).ToListAsync(ct);
         return TypedResults.Ok(new PaginaResponse<PacienteResumo>(
             itens, total, pedido.Pagina, Math.Max(1, (total + PorPagina - 1) / PorPagina)));
     }
@@ -49,12 +48,15 @@ public static class PacientesEndpoints
             .OrderByDescending(p => db.Sessoes.Where(s => s.PacienteId == p.Id).Max(s => (int?)s.Id))
             .ThenBy(p => p.NomeBusca).ThenBy(p => p.Id)
             .Take(8)
-            .Select(p => new PacienteResumo(p.Id, p.Nome, p.Modalidade, p.ValorCentavos, p.ContratoAssinado, p.Ativo))
-            .ToListAsync(ct));
+            .Select(Resumo).ToListAsync(ct));
+
+    private static readonly System.Linq.Expressions.Expression<Func<Paciente, PacienteResumo>> Resumo = p => new PacienteResumo(
+        p.Id, p.Nome, p.Modalidade, p.ConvenioId, p.Convenio == null ? null : p.Convenio.Nome, p.ValorCentavos, p.ContratoAssinado, p.Ativo);
 
     private static async Task<Results<Ok<PacienteResponse>, ProblemHttpResult>> Ver(
         int id, FinanceiroDbContext db, CancellationToken ct) =>
-        await db.Pacientes.FindAsync([id], ct) is { } paciente ? TypedResults.Ok(Resposta(paciente)) : NaoEncontrado();
+        await db.Pacientes.Include(p => p.Convenio).SingleOrDefaultAsync(p => p.Id == id, ct) is { } paciente
+            ? TypedResults.Ok(Resposta(paciente)) : NaoEncontrado();
 
     private static async Task<Results<Created<PacienteResponse>, ValidationProblem>> Criar(
         PacienteRequest pedido, FinanceiroDbContext db, Calendario calendario, CancellationToken ct)
@@ -62,6 +64,8 @@ public static class PacientesEndpoints
         if (ContratoNoFuturo(pedido, calendario) is { } erro)
             return erro;
         var paciente = new Paciente { Nome = "", NomeBusca = "" };
+        if (await ConferirConvenioAsync(paciente, pedido, db, ct) is { } semConvenio)
+            return semConvenio;
         Preencher(paciente, pedido);
         db.Pacientes.Add(paciente);
         await db.SaveChangesAsync(ct);
@@ -73,8 +77,10 @@ public static class PacientesEndpoints
     {
         if (ContratoNoFuturo(pedido, calendario) is { } erro)
             return erro;
-        if (await db.Pacientes.FindAsync([id], ct) is not { } paciente)
+        if (await db.Pacientes.Include(p => p.Convenio).SingleOrDefaultAsync(p => p.Id == id, ct) is not { } paciente)
             return NaoEncontrado();
+        if (await ConferirConvenioAsync(paciente, pedido, db, ct) is { } semConvenio)
+            return semConvenio;
         Preencher(paciente, pedido);
         await db.SaveChangesAsync(ct);
         return TypedResults.Ok(Resposta(paciente));
@@ -83,7 +89,7 @@ public static class PacientesEndpoints
     private static async Task<Results<Ok<PacienteResponse>, ProblemHttpResult>> MudarSituacao(
         int id, SituacaoRequest pedido, FinanceiroDbContext db, CancellationToken ct)
     {
-        if (await db.Pacientes.FindAsync([id], ct) is not { } paciente)
+        if (await db.Pacientes.Include(p => p.Convenio).SingleOrDefaultAsync(p => p.Id == id, ct) is not { } paciente)
             return NaoEncontrado();
         paciente.Ativo = pedido.Ativo;
         await db.SaveChangesAsync(ct);
@@ -97,12 +103,28 @@ public static class PacientesEndpoints
             ? Respostas.Invalido(nameof(pedido.ContratoData), "A data do contrato não pode ser no futuro.")
             : null;
 
+    /// <summary>
+    /// O convênio precisa ser desta conta e estar ativo; um convênio inativo só continua no paciente que já o tinha.
+    /// </summary>
+    private static async Task<ValidationProblem?> ConferirConvenioAsync(
+        Paciente paciente, PacienteRequest pedido, FinanceiroDbContext db, CancellationToken ct)
+    {
+        if (pedido.Modalidade != Modalidade.Convenio)
+            return null;
+        // FindAsync deixa o convênio no contexto: ao gravar, o EF liga o paciente a ele
+        if (await db.Convenios.FindAsync([pedido.ConvenioId!.Value], ct) is not { } convenio
+            || (!convenio.Ativo && paciente.ConvenioId != convenio.Id))
+            return Respostas.Invalido(nameof(pedido.ConvenioId), "Convênio não encontrado ou inativo.");
+        return null;
+    }
+
     internal static void Preencher(Paciente paciente, PacienteRequest pedido)
     {
         paciente.Nome = pedido.Nome!.Trim();
         paciente.NomeBusca = Paciente.ParaBusca(paciente.Nome);
         paciente.Contato = Limpar(pedido.Contato);
         paciente.Modalidade = pedido.Modalidade!.Value;
+        paciente.ConvenioId = paciente.Modalidade == Modalidade.Convenio ? pedido.ConvenioId : null;
         paciente.ValorCentavos = paciente.Modalidade is Modalidade.Particular or Modalidade.Social ? pedido.ValorCentavos : null;
         paciente.Forma = pedido.Forma;
         paciente.Periodicidade = pedido.Periodicidade;
@@ -115,6 +137,6 @@ public static class PacientesEndpoints
     private static string? Limpar(string? texto) => string.IsNullOrWhiteSpace(texto) ? null : texto.Trim();
 
     private static PacienteResponse Resposta(Paciente p) => new(
-        p.Id, p.Nome, p.Contato, p.Modalidade, p.ValorCentavos, p.Forma, p.Periodicidade, p.DiaVencimento,
+        p.Id, p.Nome, p.Contato, p.Modalidade, p.ConvenioId, p.Convenio?.Nome, p.ValorCentavos, p.Forma, p.Periodicidade, p.DiaVencimento,
         p.ContratoAssinado, p.ContratoData, p.Observacoes, p.Ativo);
 }

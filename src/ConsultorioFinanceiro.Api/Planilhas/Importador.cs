@@ -68,8 +68,8 @@ public sealed class Importador(FinanceiroDbContext db, Calendario calendario)
             {
                 Data = s.RecebidoEm!.Value,
                 s.Forma,
-                Convenio = s.Sessao.Modalidade.EhConvenio() ? s.Sessao.Modalidade : (Modalidade?)null,
-                PacienteId = s.Sessao.Modalidade.EhConvenio() ? (int?)null : s.Sessao.PacienteId,
+                s.Sessao.ConvenioId,
+                PacienteId = s.Sessao.ConvenioId is null ? s.Sessao.PacienteId : (int?)null,
             })
             .Select(g =>
             {
@@ -77,7 +77,7 @@ public sealed class Importador(FinanceiroDbContext db, Calendario calendario)
                 {
                     Data = g.Key.Data,
                     Forma = g.Key.Forma,
-                    Convenio = g.Key.Convenio,
+                    ConvenioId = g.Key.ConvenioId,
                     PacienteId = g.Key.PacienteId,
                     ValorCentavos = g.Sum(s => s.Recebido),
                 };
@@ -92,6 +92,8 @@ public sealed class Importador(FinanceiroDbContext db, Calendario calendario)
     private async Task<List<LinhaConferida>> PacientesAsync(List<LinhaEmLeitura> linhas, CancellationToken ct)
     {
         var cadastrados = (await db.Pacientes.Select(p => p.NomeBusca).ToListAsync(ct)).Select(LeituraDePlanilha.Normalizar).ToHashSet();
+        // paciente novo só entra em convênio ativo
+        var convenios = await db.Convenios.AsNoTracking().Where(c => c.Ativo).ToListAsync(ct);
         var naPlanilha = new Dictionary<string, int>();
         return linhas.ConvertAll(linha =>
         {
@@ -106,11 +108,13 @@ public sealed class Importador(FinanceiroDbContext db, Calendario calendario)
             }
 
             var contratoData = linha.Data(CampoDaPlanilha.ContratoData);
+            var modalidade = linha.Modalidade(convenios);
             var pedido = new PacienteRequest
             {
                 Nome = nome,
                 Contato = linha.Texto(CampoDaPlanilha.Contato),
-                Modalidade = linha.Ler(CampoDaPlanilha.Modalidade, LeituraDePlanilha.LerModalidade),
+                Modalidade = modalidade?.Modalidade,
+                ConvenioId = modalidade?.Convenio?.Id,
                 ValorCentavos = linha.Centavos(CampoDaPlanilha.Valor),
                 Forma = linha.Ler(CampoDaPlanilha.Forma, LeituraDePlanilha.LerForma),
                 Periodicidade = linha.Ler(CampoDaPlanilha.Periodicidade, LeituraDePlanilha.LerPeriodicidade),
@@ -127,7 +131,7 @@ public sealed class Importador(FinanceiroDbContext db, Calendario calendario)
 
             var paciente = new Paciente { Nome = "", NomeBusca = "", Ativo = ativo };
             PacientesEndpoints.Preencher(paciente, pedido);
-            return new(linha.Nova(nome, Juntar(Formatos.Nome(paciente.Modalidade),
+            return new(linha.Nova(nome, Juntar(Formatos.NomeDaModalidade(paciente.Modalidade, modalidade?.Convenio?.Nome),
                 paciente.ValorCentavos is { } valor ? Formatos.Moeda(valor) : null, paciente.Contato,
                 paciente.Forma is { } forma ? Formatos.Nome(forma) : null,
                 paciente.Periodicidade is { } periodicidade ? Formatos.Nome(periodicidade).ToLowerInvariant() : null,
@@ -140,15 +144,16 @@ public sealed class Importador(FinanceiroDbContext db, Calendario calendario)
     {
         var pacientes = (await db.Pacientes.AsNoTracking().ToListAsync(ct)).ToLookup(p => LeituraDePlanilha.Normalizar(p.NomeBusca));
         var registradas = (await db.Sessoes.Select(s => new { s.PacienteId, s.Data }).ToListAsync(ct)).Select(s => (s.PacienteId, s.Data)).ToHashSet();
-        var regras = (await db.Regras.AsNoTracking().ToListAsync(ct)).ToLookup(r => (r.Modalidade, r.Tipo));
-        var dias = await db.VencimentosDeConvenio.AsNoTracking().ToDictionaryAsync(v => v.Convenio, v => v.Dia, ct);
+        var regras = (await db.Regras.AsNoTracking().ToListAsync(ct)).ToLookup(r => r.TipoId);
+        // sessões antigas podem ser de convênio que já saiu de uso
+        var convenios = await db.Convenios.AsNoTracking().Include(c => c.Tipos).ToListAsync(ct);
         var naPlanilha = new Dictionary<(int, DateOnly), int>();
 
         return linhas.ConvertAll(linha =>
         {
             var nome = linha.Texto(CampoDaPlanilha.Paciente);
             var data = linha.Data(CampoDaPlanilha.Data);
-            var modalidadeLida = linha.Ler(CampoDaPlanilha.Modalidade, LeituraDePlanilha.LerModalidade);
+            var modalidadeLida = linha.Modalidade(convenios);
             var paciente = AcharPaciente(linha, nome, modalidadeLida, pacientes);
             if (paciente is not null && data is { } dia)
             {
@@ -158,33 +163,41 @@ public sealed class Importador(FinanceiroDbContext db, Calendario calendario)
                     return linha.Repetida(paciente.Nome, $"Mesmo paciente e mesma data da linha {naPlanilha[(paciente.Id, dia)]}. Se foram duas sessões no dia, registre a segunda em Sessões.");
             }
 
-            var modalidade = modalidadeLida ?? paciente?.Modalidade;
+            var modalidade = modalidadeLida?.Modalidade ?? paciente?.Modalidade;
+            var doConvenio = modalidadeLida is { } lida ? lida.Convenio : convenios.Find(c => c.Id == paciente?.ConvenioId);
             var convenio = modalidade?.EhConvenio() == true;
+            var tiposDoConvenio = convenio ? doConvenio?.Tipos ?? [] : [];
             // é comum a planilha trazer o tipo junto da modalidade, como "CABEFI inicial"
-            var tipo = linha.Ler(CampoDaPlanilha.Tipo, LeituraDePlanilha.LerTipo, exigir: convenio)
-                ?? LeituraDePlanilha.LerTipo(linha.Celula(CampoDaPlanilha.Modalidade));
+            var tipo = linha.Tipo(tiposDoConvenio, exigir: convenio)
+                ?? LeituraDePlanilha.LerTipo(linha.Celula(CampoDaPlanilha.Modalidade), tiposDoConvenio);
             var situacao = linha.Ler(CampoDaPlanilha.Situacao, LeituraDePlanilha.LerSituacao) ?? SituacaoDaSessao.Presenca;
             var guia = linha.Ler(CampoDaPlanilha.Guia, LeituraDePlanilha.LerGuia);
             var valor = linha.Centavos(CampoDaPlanilha.Valor);
             var recebidoEm = linha.Data(CampoDaPlanilha.RecebidoEm);
             var valorRecebido = linha.Centavos(CampoDaPlanilha.ValorRecebido);
             var forma = linha.Ler(CampoDaPlanilha.Forma, LeituraDePlanilha.LerForma);
-            if (convenio && tipo is null && linha.Celula(CampoDaPlanilha.Tipo) is null)
-                linha.Erros.Add($"Falta o tipo de atendimento do {Formatos.Nome(modalidade!.Value)}: {string.Join(" ou ", RegrasDeModalidade.TiposDe(modalidade.Value).Select(t => Formatos.Nome(t).ToLowerInvariant()))}. Pode vir em uma coluna própria ou junto da modalidade.");
+            if (convenio && doConvenio is null && paciente is not null)
+                linha.Erros.Add("O paciente é de convênio, mas o convênio não foi encontrado. Confira o cadastro do paciente.");
+            else if (convenio && tipo is null && linha.Celula(CampoDaPlanilha.Tipo) is null && doConvenio is not null)
+                linha.Erros.Add($"Falta o tipo de atendimento do {doConvenio.Nome}: {string.Join(" ou ", doConvenio.Tipos.Select(t => t.Nome.ToLowerInvariant()))}. Pode vir em uma coluna própria ou junto da modalidade.");
             if (paciente is null || modalidade is null || linha.Erros.Count > 0)
                 return linha.ComErro(nome);
 
-            var pedido = new SessaoRequest { PacienteId = paciente.Id, Data = data, Situacao = situacao, Tipo = convenio ? tipo : null, ValorCentavos = valor };
-            linha.Validar(pedido, data is null ? null : SessoesEndpoints.Conferir(pedido, modalidade.Value, calendario));
+            var pedido = new SessaoRequest { PacienteId = paciente.Id, Data = data, Situacao = situacao, TipoId = convenio ? tipo?.Id : null, ValorCentavos = valor };
+            linha.Validar(pedido, data is null ? null : SessoesEndpoints.Conferir(pedido, modalidade.Value, tiposDoConvenio.ConvertAll(t => t.Id), calendario));
             if (linha.Erros.Count > 0)
                 return linha.ComErro(nome);
 
-            var sessao = new Sessao { PacienteId = paciente.Id, Modalidade = modalidade.Value, Data = data!.Value, Tipo = pedido.Tipo, Guia = guia };
+            var sessao = new Sessao
+            {
+                PacienteId = paciente.Id, Modalidade = modalidade.Value, ConvenioId = convenio ? doConvenio!.Id : null,
+                Data = data!.Value, TipoId = pedido.TipoId, Guia = guia,
+            };
             var percentual = 0L;
-            var padrao = paciente.Modalidade == sessao.Modalidade ? paciente.ValorCentavos : null;
+            var padrao = paciente.Modalidade == sessao.Modalidade && paciente.ConvenioId == sessao.ConvenioId ? paciente.ValorCentavos : null;
             if (convenio)
             {
-                var regra = Vigencia.Em(sessao.Data, regras[(sessao.Modalidade, sessao.Tipo!.Value)], r => r.VigenteDesde)!;
+                var regra = Vigencia.Em(sessao.Data, regras[sessao.TipoId!.Value], r => r.VigenteDesde)!;
                 (padrao, percentual) = (regra.BrutoCentavos, regra.Percentual);
             }
             var geraValor = RegrasDeSessao.GeraValor(sessao.Modalidade, situacao);
@@ -208,20 +221,21 @@ public sealed class Importador(FinanceiroDbContext db, Calendario calendario)
             if (guia is not null && sessao.Guia != guia)
                 linha.Erros.Add($"A guia “{Formatos.Nome(guia.Value).ToLowerInvariant()}” não combina com esta sessão.");
             if (sessao.LiquidoCentavos > 0)
-                sessao.Cobranca = Cobranca.DaSessao(sessao, paciente, dias.GetValueOrDefault(sessao.Modalidade));
+                sessao.Cobranca = Cobranca.DaSessao(sessao, paciente, doConvenio?.DiaVencimento);
 
             var recebido = ConferirRecebimento(linha, sessao, recebidoEm, valorRecebido);
             if (linha.Erros.Count > 0)
                 return linha.ComErro(nome);
             return new(linha.Nova(paciente.Nome, Juntar(Formatos.Data(sessao.Data),
-                Formatos.Nome(sessao.Modalidade) + (sessao.Tipo is { } t ? $", {Formatos.Nome(t).ToLowerInvariant()}" : ""),
+                Formatos.NomeDaModalidade(sessao.Modalidade, doConvenio?.Nome) + (tipo is not null ? $", {tipo.Nome.ToLowerInvariant()}" : ""),
                 Formatos.Nome(situacao), $"líquido {Formatos.Moeda(sessao.LiquidoCentavos)}",
                 recebido > 0 ? $"recebido {Formatos.Moeda(recebido)} em {Formatos.Data(recebidoEm!.Value)}" : null)),
                 Sessao: new(sessao, recebido > 0 ? recebidoEm : null, recebido, forma));
         });
     }
 
-    private static Paciente? AcharPaciente(LinhaEmLeitura linha, string nome, Modalidade? modalidade, ILookup<string, Paciente> pacientes)
+    private static Paciente? AcharPaciente(
+        LinhaEmLeitura linha, string nome, (Modalidade Modalidade, Convenio? Convenio)? modalidade, ILookup<string, Paciente> pacientes)
     {
         if (nome.Length == 0)
         {
@@ -229,8 +243,8 @@ public sealed class Importador(FinanceiroDbContext db, Calendario calendario)
             return null;
         }
         var achados = pacientes[LeituraDePlanilha.Normalizar(nome)].ToList();
-        if (achados.Count > 1 && modalidade is not null)
-            achados = achados.FindAll(p => p.Modalidade == modalidade);
+        if (achados.Count > 1 && modalidade is { } lida)
+            achados = achados.FindAll(p => p.Modalidade == lida.Modalidade && p.ConvenioId == lida.Convenio?.Id);
         if (achados.Count == 1)
             return achados[0];
         linha.Erros.Add(achados.Count == 0
@@ -294,6 +308,34 @@ public sealed class Importador(FinanceiroDbContext db, Calendario calendario)
                 Erros.Add($"{definicao.Nome}: “{Curto(LeituraDePlanilha.Texto(celula))}” não foi reconhecido. {ajuda ?? definicao.Ajuda}".TrimEnd());
             }
             return valor;
+        }
+
+        /// <summary>A modalidade da linha, com o convênio quando for um. Preenchida e não reconhecida é erro.</summary>
+        public (Modalidade Modalidade, Convenio? Convenio)? Modalidade(IReadOnlyCollection<Convenio> convenios)
+        {
+            if (Celula(CampoDaPlanilha.Modalidade) is not { } celula)
+                return null;
+            var lida = LeituraDePlanilha.LerModalidade(celula, convenios);
+            if (lida is null)
+                NaoReconhecido(CampoDaPlanilha.Modalidade, celula);
+            return lida;
+        }
+
+        public TipoDoConvenio? Tipo(IReadOnlyCollection<TipoDoConvenio> tipos, bool exigir)
+        {
+            if (Celula(CampoDaPlanilha.Tipo) is not { } celula)
+                return null;
+            var lido = LeituraDePlanilha.LerTipo(celula, tipos);
+            if (lido is null && exigir)
+                NaoReconhecido(CampoDaPlanilha.Tipo, celula, tipos.Count == 0 ? null
+                    : $"Os tipos deste convênio são: {string.Join(", ", tipos.Select(t => t.Nome.ToLowerInvariant()))}.");
+            return lido;
+        }
+
+        private void NaoReconhecido(CampoDaPlanilha campo, object celula, string? ajuda = null)
+        {
+            var definicao = CamposDaImportacao.De(tipo).First(c => c.Campo == campo);
+            Erros.Add($"{definicao.Nome}: “{Curto(LeituraDePlanilha.Texto(celula))}” não foi reconhecido. {ajuda ?? definicao.Ajuda}".TrimEnd());
         }
 
         public void Validar(object pedido, ValidationProblem? regra)

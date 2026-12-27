@@ -25,7 +25,7 @@ public enum FiltroDeCobranca
 /// <param name="SessaoData">Quando a cobrança nasceu de uma sessão.</param>
 /// <param name="Parcela">Quando nasceu de uma avaliação: 0 é a entrada.</param>
 public sealed record CobrancaResponse(
-    int Id, int PacienteId, string Paciente, Modalidade Modalidade,
+    int Id, int PacienteId, string Paciente, Modalidade Modalidade, int? ConvenioId, string? Convenio,
     int? SessaoId, DateOnly? SessaoData, int? AvaliacaoId, int? Parcela, int Parcelas,
     DateOnly Competencia, DateOnly Vencimento, long ValorCentavos, long RecebidoCentavos,
     SituacaoDaCobranca Situacao)
@@ -69,12 +69,11 @@ public class PagadorRequest : IValidatableObject
 {
     public int? PacienteId { get; set; }
 
-    [EnumDataType(typeof(Modalidade))]
-    public Modalidade? Convenio { get; set; }
+    public int? ConvenioId { get; set; }
 
     public virtual IEnumerable<ValidationResult> Validate(ValidationContext contexto)
     {
-        if (PacienteId is null == Convenio is null || Convenio?.EhConvenio() == false)
+        if (PacienteId is null == ConvenioId is null)
             yield return new("Escolha quem pagou: um paciente ou um convênio.", [nameof(PacienteId)]);
     }
 }
@@ -123,7 +122,7 @@ public sealed class RecebimentoRequest : UsarCreditoRequest
 
 public sealed record RecebimentoResponse(
     int Id, DateOnly Data, long ValorCentavos, FormaDePagamento? Forma,
-    int? PacienteId, string? Paciente, Modalidade? Convenio, long AplicadoCentavos, int Cobrancas)
+    int? PacienteId, string? Paciente, int? ConvenioId, string? Convenio, long AplicadoCentavos, int Cobrancas)
 {
     public long CreditoCentavos => ValorCentavos - AplicadoCentavos;
 }
@@ -139,8 +138,7 @@ public sealed class BuscarRecebimentosRequest
 
     public int? PacienteId { get; set; }
 
-    [EnumDataType(typeof(Modalidade))]
-    public Modalidade? Convenio { get; set; }
+    public int? ConvenioId { get; set; }
 
     [Range(1, 100_000)]
     public int Pagina { get; set; } = 1;
@@ -148,12 +146,3 @@ public sealed class BuscarRecebimentosRequest
 
 public sealed record BuscaDeRecebimentosResponse(
     PaginaResponse<RecebimentoResponse> Pagina, long RecebidoCentavos, long CreditoCentavos);
-
-public sealed class DiaDeVencimentoRequest
-{
-    /// <summary>Sem valor, vale o último dia do mês seguinte.</summary>
-    [Range(1, 31, ErrorMessage = "O dia de vencimento vai de 1 a 31.")]
-    public int? Dia { get; set; }
-}
-
-public sealed record VencimentoDoConvenioResponse(Modalidade Convenio, int? Dia);

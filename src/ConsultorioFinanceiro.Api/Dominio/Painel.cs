@@ -3,7 +3,7 @@ using ConsultorioFinanceiro.Contratos;
 namespace ConsultorioFinanceiro.Api.Dominio;
 
 /// <summary>Totais que o banco já somou, por mês e modalidade. O que a consulta não traz fica zerado.</summary>
-public sealed record SomaDoMes(int Ano, int Mes, Modalidade Modalidade, int Atendimentos, long Bruto, long Liquido, long Recebido);
+public sealed record SomaDoMes(int Ano, int Mes, Modalidade Modalidade, int? ConvenioId, int Atendimentos, long Bruto, long Liquido, long Recebido);
 
 /// <summary>Saldo a receber somado pelo mês do vencimento.</summary>
 public sealed record SaldoDoMes(int Ano, int Mes, bool EmAtraso, long Saldo);
@@ -14,7 +14,9 @@ public static class Painel
     public const int MesesDePrevisao = 6;
 
     /// <param name="mes">Sem valor, o período é o ano inteiro.</param>
-    public static PainelResponse Montar(DateOnly hoje, int ano, int? mes, IReadOnlyCollection<SomaDoMes> somas, IReadOnlyCollection<SaldoDoMes> saldos)
+    /// <param name="convenios">Nome de cada convênio da conta, na ordem em que aparecem.</param>
+    public static PainelResponse Montar(DateOnly hoje, int ano, int? mes, IReadOnlyCollection<SomaDoMes> somas,
+        IReadOnlyCollection<SaldoDoMes> saldos, IReadOnlyList<(int Id, string Nome)> convenios)
     {
         var doAno = somas.Where(s => s.Ano == ano).ToList();
         var doPeriodo = doAno.FindAll(s => mes is null || s.Mes == mes);
@@ -25,6 +27,7 @@ public static class Painel
             Somar(doPeriodo),
             [.. Enum.GetValues<Modalidade>()
                 .Select(m => new FaturamentoDaModalidade(m, Somar(doPeriodo.Where(s => s.Modalidade == m))))],
+            [.. convenios.Select(c => new FaturamentoDoConvenio(c.Id, c.Nome, Somar(doPeriodo.Where(s => s.ConvenioId == c.Id))))],
             MontarAReceber(hoje, saldos),
             [.. Enumerable.Range(1, 12).Select(m => new LinhaDoHistorico(new(ano, m, 1), Somar(doAno.Where(s => s.Mes == m))))],
             [.. Enumerable.Range(primeiroAno, ultimoAno - primeiroAno + 1)
